@@ -442,6 +442,39 @@ public class TestParameterMethodProcessorTest {
     }
   }
 
+  @RunAsTest
+  public static class TestNamesWithNonPrintableCharacters extends SuccessfulTestCaseBase {
+
+    @Test
+    public void fromAnnotation(
+        @TestParameter({"right-to-left\u202bembedding", "zero-width\u200bspace"}) String param) {
+      storeTestParametersForThisTest(param);
+    }
+
+    @Test
+    public void fromProvider(
+        @TestParameter(valuesProvider = NonPrintableStringsProvider.class) String param) {
+      storeTestParametersForThisTest(param);
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("fromAnnotation[right-to-left\\u202bembedding]", "right-to-left\u202bembedding")
+          .put("fromAnnotation[zero-width\\u200bspace]", "zero-width\u200bspace")
+          .put("fromProvider[null\\u0000character]", "null\u0000character")
+          .put("fromProvider[custom\\u202bname]", "abc")
+          .buildOrThrow();
+    }
+
+    private static final class NonPrintableStringsProvider extends TestParameterValuesProvider {
+      @Override
+      public List<?> provideValues(Context context) {
+        return newArrayList("null\u0000character", value("abc").withName("custom\u202bname"));
+      }
+    }
+  }
+
   @RunAsTest(
       failsWithMessage =
           "Could not find a no-arg constructor for NonStaticProvider, probably because it is a"

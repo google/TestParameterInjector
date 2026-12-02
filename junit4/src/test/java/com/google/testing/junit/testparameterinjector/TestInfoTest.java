@@ -30,6 +30,60 @@ import org.junit.runners.JUnit4;
 public class TestInfoTest {
 
   @Test
+  public void getName_whitespaceInParameter_isCollapsed() throws Exception {
+    TestInfo testInfo = fakeTestInfoWithValueInTestName("a\tb\nc\r\nd  e");
+
+    assertThat(testInfo.getName()).isEqualTo("toLowerCase[a b c d e]");
+  }
+
+  @Test
+  public void getName_controlCharactersInParameter_areEscaped() throws Exception {
+    // Null character, escape and delete
+    TestInfo testInfo = fakeTestInfoWithValueInTestName("\u0000a\u001bb\u007f");
+
+    assertThat(testInfo.getName()).isEqualTo("toLowerCase[\\u0000a\\u001bb\\u007f]");
+  }
+
+  @Test
+  public void getName_formatCharactersInParameter_areEscaped() throws Exception {
+    // Right-to-left embedding, zero width space and byte order mark
+    TestInfo testInfo = fakeTestInfoWithValueInTestName("a\u202bb\u200bc\ufeffd");
+
+    assertThat(testInfo.getName()).isEqualTo("toLowerCase[a\\u202bb\\u200bc\\ufeffd]");
+  }
+
+  @Test
+  public void getName_lineAndParagraphSeparatorInParameter_areEscaped() throws Exception {
+    TestInfo testInfo = fakeTestInfoWithValueInTestName("a\u2028b\u2029c");
+
+    assertThat(testInfo.getName()).isEqualTo("toLowerCase[a\\u2028b\\u2029c]");
+  }
+
+  @Test
+  public void getName_unpairedSurrogateInParameter_isEscaped() throws Exception {
+    TestInfo testInfo = fakeTestInfoWithValueInTestName("a\ud83db");
+
+    assertThat(testInfo.getName()).isEqualTo("toLowerCase[a\\ud83db]");
+  }
+
+  @Test
+  public void getName_supplementaryFormatCharacterInParameter_isEscapedPerCodeUnit()
+      throws Exception {
+    // U+E0001 (language tag), which is a surrogate pair
+    TestInfo testInfo = fakeTestInfoWithValueInTestName("a\udb40\udc01b");
+
+    assertThat(testInfo.getName()).isEqualTo("toLowerCase[a\\udb40\\udc01b]");
+  }
+
+  @Test
+  public void getName_printableNonAsciiCharactersInParameter_areUnchanged() throws Exception {
+    // Accented letter, non-breaking space, CJK characters and an emoji (a surrogate pair)
+    TestInfo testInfo = fakeTestInfoWithValueInTestName("a\u00e9\u00a0\u65e5\u672c\ud83d\ude00");
+
+    assertThat(testInfo.getName()).isEqualTo("toLowerCase[a\u00e9\u00a0\u65e5\u672c\ud83d\ude00]");
+  }
+
+  @Test
   public void shortenNamesIfNecessary_emptyTestInfos() throws Exception {
     ImmutableList<TestInfo> result = TestInfo.shortenNamesIfNecessary(ImmutableList.of());
 
@@ -266,6 +320,12 @@ public class TestInfoTest {
             String.class,
             /* annotations= */ ImmutableList.of())
         .withExtraParameters(ImmutableList.copyOf(parameters));
+  }
+
+  private static TestInfo fakeTestInfoWithValueInTestName(String valueInTestName)
+      throws NoSuchMethodException {
+    return fakeTestInfo(
+        TestInfoParameter.create(valueInTestName, /* value= */ 1, /* indexInValueSource= */ 0));
   }
 
   private static IterableSubject assertThatTestNamesOf(List<TestInfo> result) {

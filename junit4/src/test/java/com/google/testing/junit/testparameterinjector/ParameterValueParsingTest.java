@@ -343,7 +343,8 @@ public class ParameterValueParsingTest {
     NULL_STRING(/* value= */ "null", /* expectedResult= */ "param=null"),
     INTEGER_STRING(/* value= */ "123", /* expectedResult= */ "param=123"),
     ARRAY(/* value= */ new byte[] {2, 3, 4}, /* expectedResult= */ "[2, 3, 4]"),
-    CHAR_MATCHER(/* value= */ CharMatcher.any(), /* expectedResult= */ "CharMatcher.any()");
+    CHAR_MATCHER(/* value= */ CharMatcher.any(), /* expectedResult= */ "CharMatcher.any()"),
+    WHITESPACE(/* value= */ " a\tb\nc\r\nd  e\n", /* expectedResult= */ "a b c d e");
 
     @Nullable final Object value;
     final String expectedResult;

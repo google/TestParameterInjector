@@ -20,6 +20,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import com.google.auto.value.AutoValue;
 import com.google.auto.value.extension.memoized.Memoized;
 import com.google.common.base.Joiner;
+import com.google.common.base.Strings;
 import com.google.common.collect.ContiguousSet;
 import com.google.common.collect.DiscreteDomain;
 import com.google.common.collect.FluentIterable;
@@ -33,6 +34,7 @@ import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.annotation.Nullable;
 
 /** A POJO containing information about a test (name and anotations). */
@@ -47,6 +49,8 @@ abstract class TestInfo {
    * by an additional 24 characters to account for future changes.
    */
   static final int MAX_TEST_NAME_LENGTH = 200;
+
+  private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
   public abstract Method getMethod();
 
@@ -283,9 +287,61 @@ abstract class TestInfo {
     }
   }
 
+  /**
+   * Returns a version of the given string that can be shown in a test name:
+   *
+   * <ul>
+   *   <li>Every sequence of whitespace characters (e.g. tabs and newlines) is collapsed into a
+   *       single space, so that the test name fits on a single line.
+   *   <li>Every other non-printable character is replaced by its Unicode escape sequence. For
+   *       example, the right-to-left embedding character (U+202B) becomes a backslash followed by
+   *       {@code u202b}.
+   * </ul>
+   */
+  private static String sanitizeTestNameString(String string) {
+    // Collapse whitespace first, so that it doesn't get escaped
+    return escapeNonPrintableCharacters(WHITESPACE.matcher(string).replaceAll(" "));
+  }
+
+  private static String escapeNonPrintableCharacters(String string) {
+    StringBuilder resultBuilder = new StringBuilder();
+    for (int index = 0; index < string.length(); ) {
+      int codePoint = string.codePointAt(index);
+      if (isNonPrintable(codePoint)) {
+        // Escape each UTF-16 code unit separately, like in Java source code
+        for (char codeUnit : Character.toChars(codePoint)) {
+          resultBuilder
+              .append("\\u")
+              .append(
+                  Strings.padStart(
+                      Integer.toHexString(codeUnit), /* minLength= */ 4, /* padChar= */ '0'));
+        }
+      } else {
+        resultBuilder.appendCodePoint(codePoint);
+      }
+      index += Character.charCount(codePoint);
+    }
+    return resultBuilder.toString();
+  }
+
+  private static boolean isNonPrintable(int codePoint) {
+    int type = Character.getType(codePoint);
+    return type == Character.CONTROL
+        // E.g. bidirectional formatting characters and zero-width spaces
+        || type == Character.FORMAT
+        || type == Character.LINE_SEPARATOR
+        || type == Character.PARAGRAPH_SEPARATOR
+        // Unpaired surrogates, because a surrogate pair is a single code point of another type
+        || type == Character.SURROGATE;
+  }
+
   @AutoValue
   abstract static class TestInfoParameter {
 
+    /**
+     * The string that represents this parameter in the test name, in which whitespace is collapsed
+     * and non-printable characters are escaped.
+     */
     abstract String getValueInTestName();
 
     @Nullable
@@ -305,7 +361,7 @@ abstract class TestInfo {
         String valueInTestName, @Nullable Object value, int indexInValueSource) {
       checkArgument(indexInValueSource >= 0);
       return new AutoValue_TestInfo_TestInfoParameter(
-          checkNotNull(valueInTestName), value, indexInValueSource);
+          sanitizeTestNameString(checkNotNull(valueInTestName)), value, indexInValueSource);
     }
   }
 

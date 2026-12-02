@@ -184,6 +184,49 @@ public class TestParametersMethodProcessorTest {
   }
 
   @RunAsTest
+  public static class TestNamesWithNonPrintableCharacters extends SuccessfulTestCaseBase {
+
+    @Test
+    @TestParameters("{testString: 'right-to-left\u202bembedding'}")
+    @TestParameters(customName = "custom\u202bname", value = "{testString: abc}")
+    public void fromAnnotation(String testString) {
+      storeTestParametersForThisTest(testString);
+    }
+
+    @Test
+    @TestParameters(valuesProvider = NonPrintableValuesProvider.class)
+    public void fromProvider(String testString) {
+      storeTestParametersForThisTest(testString);
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put(
+              "fromAnnotation[{testString: 'right-to-left\\u202bembedding'}]",
+              "right-to-left\u202bembedding")
+          .put("fromAnnotation[custom\\u202bname]", "abc")
+          .put("fromProvider[custom\\u0000name]", "abc")
+          .put("fromProvider[{null\\u0000character}]", "null\u0000character")
+          .buildOrThrow();
+    }
+
+    private static final class NonPrintableValuesProvider extends TestParametersValuesProvider {
+      @Override
+      public List<TestParametersValues> provideValues(Context context) {
+        return ImmutableList.of(
+            TestParametersValues.builder()
+                .name("custom\u0000name")
+                .addParameter("testString", "abc")
+                .build(),
+            TestParametersValues.builder()
+                .addParameter("testString", "null\u0000character")
+                .build());
+      }
+    }
+  }
+
+  @RunAsTest
   public static class SimpleConstructorAnnotation extends SuccessfulTestCaseBase {
 
     private final TestEnum testEnum;
