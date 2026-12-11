@@ -28,9 +28,12 @@ import java.lang.annotation.Annotation;
 import java.lang.annotation.Repeatable;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
+import java.util.Arrays;
+import java.util.function.IntFunction;
 import javax.annotation.Nullable;
 
 /** Shared utility methods. */
@@ -38,6 +41,12 @@ class TestParameterInjectorUtils {
 
   static Constructor<?> getOnlyConstructor(Class<?> testClass) {
     return getOnlyConstructorInternal(testClass, /* allowNonPublicConstructor= */ true);
+  }
+
+  /** Returns the number of leading constructor parameters supplied by JUnit for an inner class. */
+  static int enclosingInstanceParameterCount(Constructor<?> constructor) {
+    Class<?> testClass = constructor.getDeclaringClass();
+    return testClass.isMemberClass() && !Modifier.isStatic(testClass.getModifiers()) ? 1 : 0;
   }
 
   static void validateOnlyOneConstructor(Class<?> testClass, boolean allowNonPublicConstructor) {
@@ -213,7 +222,8 @@ class TestParameterInjectorUtils {
         return getParameters();
       } catch (NoSuchMethodError ignored) {
         // Parameter is not available on old Android SDKs, and isn't desugared
-        return JavaCompatibilityParameter.createListFromExecutable(this);
+        return JavaCompatibilityParameter.createListFromExecutable(
+            this, index -> Optional.absent());
       }
     }
 
@@ -227,7 +237,16 @@ class TestParameterInjectorUtils {
     }
 
     static JavaCompatibilityExecutable create(Constructor<?> constructor) {
+      int enclosingParameters = enclosingInstanceParameterCount(constructor);
       return new JavaCompatibilityExecutable() {
+        private <T> T[] declaredParameters(T[] parameters) {
+          // Generic signatures and some annotation arrays already omit the enclosing instance.
+          if (enclosingParameters > 0 && parameters.length == constructor.getParameterTypes().length) {
+            return Arrays.copyOfRange(parameters, enclosingParameters, parameters.length);
+          }
+          return parameters;
+        }
+
         @Override
         String getHumanReadableNameSummary() {
           return constructor.getDeclaringClass().getSimpleName() + ".constructor";
@@ -270,22 +289,30 @@ class TestParameterInjectorUtils {
 
         @Override
         Annotation[][] getParameterAnnotations() {
-          return constructor.getParameterAnnotations();
+          return declaredParameters(constructor.getParameterAnnotations());
         }
 
         @Override
         Class<?>[] getParameterTypes() {
-          return constructor.getParameterTypes();
+          return declaredParameters(constructor.getParameterTypes());
         }
 
         @Override
         Type[] getGenericParameterTypes() {
-          return constructor.getGenericParameterTypes();
+          return declaredParameters(constructor.getGenericParameterTypes());
         }
 
         @Override
         ImmutableList<JavaCompatibilityParameter> getParameters() {
-          return FluentIterable.from(constructor.getParameters())
+          Parameter[] parameters = constructor.getParameters();
+          if (enclosingParameters > 0) {
+            // Older JDKs may misalign annotations obtained from Parameter on inner constructors.
+            return JavaCompatibilityParameter.createListFromExecutable(
+                this,
+                index ->
+                    JavaCompatibilityParameter.nameOf(parameters[index + enclosingParameters]));
+          }
+          return FluentIterable.from(parameters)
               .transform(JavaCompatibilityParameter::create)
               .toList();
         }
@@ -411,11 +438,15 @@ class TestParameterInjectorUtils {
 
     static JavaCompatibilityParameter create(Parameter parameter) {
       return create(
-          parameter.isNamePresent() ? Optional.of(parameter.getName()) : Optional.absent(),
+          nameOf(parameter),
           parameter.getType(),
           parameter.getAnnotations(),
           parameter::getParameterizedType,
           parameter::getAnnotationsByType);
+    }
+
+    private static Optional<String> nameOf(Parameter parameter) {
+      return parameter.isNamePresent() ? Optional.of(parameter.getName()) : Optional.absent();
     }
 
     static JavaCompatibilityParameter create(
@@ -457,20 +488,20 @@ class TestParameterInjectorUtils {
     }
 
     static ImmutableList<JavaCompatibilityParameter> createListFromExecutable(
-        JavaCompatibilityExecutable executable) {
+        JavaCompatibilityExecutable executable, IntFunction<Optional<String>> getParameterName) {
       Class<?>[] parameterTypes = executable.getParameterTypes();
       Annotation[][] annotations = executable.getParameterAnnotations();
       checkArgument(parameterTypes.length == annotations.length);
 
       ImmutableList.Builder<JavaCompatibilityParameter> resultBuilder = ImmutableList.builder();
       for (int parameterIndex = 0; parameterIndex < annotations.length; parameterIndex++) {
-        Annotation[] parameterAnnotations = executable.getParameterAnnotations()[parameterIndex];
+        Annotation[] parameterAnnotations = annotations[parameterIndex];
         int parameterIndexCopy = parameterIndex;
         resultBuilder.add(
             create(
-                /* maybeName= */ Optional.absent(),
+                /* maybeName= */ getParameterName.apply(parameterIndex),
                 /* type= */ parameterTypes[parameterIndex],
-                /* annotations= */ annotations[parameterIndex],
+                /* annotations= */ parameterAnnotations,
                 /* getParameterizedType= */ () ->
                     executable.getGenericParameterTypes()[parameterIndexCopy],
                 /* getAnnotationsByType= */ annotationClass ->

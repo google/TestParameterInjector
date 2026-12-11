@@ -87,9 +87,11 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
           CacheBuilder.newBuilder()
               .maximumSize(1000)
               .build(
-                  CacheLoader.from(constructor ->
-                      isValidAndContainsRelevantAnnotations(
-                          constructor.getParameterAnnotations())));
+                  CacheLoader.from(
+                      constructor ->
+                          isValidAndContainsRelevantAnnotations(
+                              JavaCompatibilityExecutable.create(constructor)
+                                  .getParameterAnnotations())));
 
   /** Calculates the cartesian product of all relevant @TestParameter values. */
   @Override
@@ -500,7 +502,9 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
    */
   private static List<AnnotationWithMetadata> applyKotlinDuplicateAnnotationWorkaround(
       List<AnnotationWithMetadata> fieldAnnotations, Class<?> testClass) {
-    Constructor<?> constructor = TestParameterInjectorUtils.getOnlyConstructor(testClass);
+    JavaCompatibilityExecutable constructor =
+        JavaCompatibilityExecutable.create(
+            TestParameterInjectorUtils.getOnlyConstructor(testClass));
 
     if (!isValidAndContainsRelevantAnnotations(constructor.getParameterAnnotations())) {
       // Return early if there are no @TestParameter annotations on the constructor parameters. The
@@ -509,8 +513,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     }
 
     List<AnnotationWithMetadata> constructorAnnotations =
-        getAnnotationWithMetadataListWithType(
-            JavaCompatibilityExecutable.create(constructor), testClass);
+        getAnnotationWithMetadataListWithType(constructor, testClass);
 
     ImmutableList.Builder<AnnotationWithMetadata> resultBuilder = ImmutableList.builder();
     for (AnnotationWithMetadata fieldAnnotation : fieldAnnotations) {
