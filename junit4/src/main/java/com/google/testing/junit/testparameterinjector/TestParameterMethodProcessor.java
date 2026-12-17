@@ -40,8 +40,8 @@ import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.google.common.util.concurrent.UncheckedExecutionException;
 import com.google.testing.junit.testparameterinjector.TestInfo.TestInfoParameter;
-import com.google.testing.junit.testparameterinjector.TestParameterInjectorUtils.JavaCompatibilityExecutable;
-import com.google.testing.junit.testparameterinjector.TestParameterInjectorUtils.JavaCompatibilityParameter;
+import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
+import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityParameter;
 import com.google.testing.junit.testparameterinjector.TestParameterValuesProvider.Context;
 import com.google.testing.junit.testparameterinjector.TestParameter.DefaultTestParameterValuesProvider;
 import com.google.testing.junit.testparameterinjector.TestParameter.TestParameterValuesProvider;
@@ -148,7 +148,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
               .filter(p -> p.origin() == Origin.CONSTRUCTOR_PARAMETER)
               .transform(TestParameterValueHolder::unwrappedValue)
               .copyInto(new ArrayList<>());
-      if (TestParameterInjectorUtils.isKotlinClass(constructor.getDeclaringClass())) {
+      if (TestParameterInjectorInternalUtils.isKotlinClass(constructor.getDeclaringClass())) {
         parameters =
             KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
                 JavaCompatibilityExecutable.create(constructor), parameters);
@@ -169,7 +169,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
               .filter(p -> p.origin() == Origin.METHOD_PARAMETER)
               .transform(TestParameterValueHolder::unwrappedValue)
               .copyInto(new ArrayList<>());
-      if (TestParameterInjectorUtils.isKotlinClass(testMethod.getDeclaringClass())) {
+      if (TestParameterInjectorInternalUtils.isKotlinClass(testMethod.getDeclaringClass())) {
         parameters =
             KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
                 JavaCompatibilityExecutable.create(testMethod), parameters);
@@ -384,7 +384,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
           () -> {
             JavaCompatibilityExecutable constructorExecutable =
                 JavaCompatibilityExecutable.create(
-                    TestParameterInjectorUtils.getOnlyConstructor(testClass));
+                    TestParameterInjectorInternalUtils.getOnlyConstructor(testClass));
             JavaCompatibilityExecutable methodExecutable =
                 JavaCompatibilityExecutable.create(method);
 
@@ -486,7 +486,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
                     .asSet())
             .toList();
 
-    if (TestParameterInjectorUtils.isKotlinClass(testClass)) {
+    if (TestParameterInjectorInternalUtils.isKotlinClass(testClass)) {
       annotations = applyKotlinDuplicateAnnotationWorkaround(annotations, testClass);
     }
 
@@ -512,7 +512,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
    */
   private static List<AnnotationWithMetadata> applyKotlinDuplicateAnnotationWorkaround(
       List<AnnotationWithMetadata> fieldAnnotations, Class<?> testClass) {
-    Constructor<?> constructor = TestParameterInjectorUtils.getOnlyConstructor(testClass);
+    Constructor<?> constructor = TestParameterInjectorInternalUtils.getOnlyConstructor(testClass);
 
     if (!isValidAndContainsRelevantAnnotations(constructor.getParameterAnnotations())) {
       // Return early if there are no @TestParameter annotations on the constructor parameters. The
@@ -633,7 +633,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
   /** Returns whether at least one parameter of the given executable has a Kotlin default value. */
   private static boolean hasKotlinDefaultParameters(JavaCompatibilityExecutable executable) {
     return isValidAndContainsRelevantAnnotations(executable.getParameterAnnotations())
-        && TestParameterInjectorUtils.isKotlinClass(executable.getDeclaringClass())
+        && TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())
         && KotlinHooksForTestParameterInjectorImpl.INSTANCE.hasOptionalParameters(executable);
   }
 
@@ -643,7 +643,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
    */
   private static Object createTestInstance(
       Class<?> testClass, List<TestParameterValueHolder> testInstanceValues) {
-    Constructor<?> constructor = TestParameterInjectorUtils.getOnlyConstructor(testClass);
+    Constructor<?> constructor = TestParameterInjectorInternalUtils.getOnlyConstructor(testClass);
     checkState(
         constructor.getParameterTypes().length == 0
             || isValidAndContainsRelevantAnnotations(constructor.getParameterAnnotations()),
@@ -655,7 +655,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
             .filter(value -> value.origin() == Origin.CONSTRUCTOR_PARAMETER)
             .transform(TestParameterValueHolder::unwrappedValue)
             .copyInto(new ArrayList<>());
-    if (TestParameterInjectorUtils.isKotlinClass(constructor.getDeclaringClass())) {
+    if (TestParameterInjectorInternalUtils.isKotlinClass(constructor.getDeclaringClass())) {
       constructorParameters =
           KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
               JavaCompatibilityExecutable.create(constructor), constructorParameters);
@@ -722,7 +722,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       return ImmutableList.of();
     }
     Optional<ImmutableList<String>> maybeNamesFromKotlin =
-        TestParameterInjectorUtils.isKotlinClass(executable.getDeclaringClass())
+        TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())
             ? KotlinHooksForTestParameterInjectorImpl.INSTANCE.getParameterNames(executable)
             : Optional.absent();
 

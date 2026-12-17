@@ -12,10 +12,9 @@
  * the License.
  */
 
-package com.google.testing.junit.testparameterinjector.junit5;
+package com.google.testing.junit.testparameterinjector;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.Iterables.getOnlyElement;
 
 import com.google.common.base.Function;
@@ -23,7 +22,6 @@ import com.google.common.base.Optional;
 import com.google.common.base.Supplier;
 import com.google.common.collect.FluentIterable;
 import com.google.common.collect.ImmutableList;
-import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorUtils.JavaCompatibilityParameter;
 import java.lang.annotation.Annotation;
 import java.lang.annotation.Repeatable;
 import java.lang.reflect.Constructor;
@@ -33,64 +31,8 @@ import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
 import javax.annotation.Nullable;
 
-/** Shared utility methods. */
-class TestParameterInjectorUtils {
-
-  static Constructor<?> getOnlyConstructor(Class<?> testClass) {
-    return getOnlyConstructorInternal(testClass, /* allowNonPublicConstructor= */ true);
-  }
-
-  static void validateOnlyOneConstructor(Class<?> testClass, boolean allowNonPublicConstructor) {
-    Constructor<?> unused = getOnlyConstructorInternal(testClass, allowNonPublicConstructor);
-  }
-
-  /**
-   * Return the only public constructor of the given test class. If there is none, return the only
-   * constructor.
-   *
-   * <p>Normally, there should be exactly one constructor (public or other), but some frameworks
-   * introduce an extra non-public constructor (see
-   * https://github.com/google/TestParameterInjector/issues/40).
-   */
-  private static Constructor<?> getOnlyConstructorInternal(
-      Class<?> testClass, boolean allowNonPublicConstructor) {
-    ImmutableList<Constructor<?>> constructors = ImmutableList.copyOf(testClass.getConstructors());
-
-    if (allowNonPublicConstructor && constructors.isEmpty()) {
-      // There are no public constructors. This is likely a JUnit5 test, so we should take the only
-      // non-public constructor instead.
-      constructors = ImmutableList.copyOf(testClass.getDeclaredConstructors());
-    }
-
-    constructors =
-        FluentIterable.from(constructors)
-            .filter(c ->
-                // Filter out synthetic constructors introduced by the compiler. This is a
-                // fix to cope with an extra Kotlin-introduced constructor when it has default
-                // parameter values (with a bit mask and a DefaultConstructorMarker).
-                !c.isSynthetic())
-            .toList();
-
-    if (constructors.size() == 2 && isKotlinClass(testClass)) {
-      // Kotlin hack: If a constructor has only parameters with default values, then there will be
-      // two public constructors: one with the parameters and one with no parameters. We only care
-      // about the former one. See b/463217659.
-      constructors =
-          FluentIterable.from(constructors).filter(c -> c.getParameterTypes().length > 0).toList();
-    }
-
-    checkState(
-        constructors.size() == 1,
-        "%s: Expected exactly one constructor, but got %s",
-        testClass.getSimpleName(),
-        constructors);
-    return getOnlyElement(constructors);
-  }
-
-  static boolean isKotlinClass(Class<?> clazz) {
-    return FluentIterable.from(clazz.getDeclaredAnnotations())
-        .anyMatch(annotation -> annotation.annotationType().getName().equals("kotlin.Metadata"));
-  }
+/** Shared utility methods usable across all build targets in this package. */
+final class TestParameterInjectorSharedUtils {
 
   static ImmutableList<Annotation> filterSingleAndRepeatedAnnotations(
       Annotation[] allAnnotations, Class<? extends Annotation> annotationType) {
@@ -137,7 +79,7 @@ class TestParameterInjectorUtils {
     }
   }
 
-  private TestParameterInjectorUtils() {}
+  private TestParameterInjectorSharedUtils() {}
 
   /**
    * Represents a Java method or constructor.

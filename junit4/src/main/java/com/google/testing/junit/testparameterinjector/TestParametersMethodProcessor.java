@@ -30,8 +30,8 @@ import com.google.common.collect.Maps;
 import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.google.testing.junit.testparameterinjector.TestInfo.TestInfoParameter;
-import com.google.testing.junit.testparameterinjector.TestParameterInjectorUtils.JavaCompatibilityExecutable;
-import com.google.testing.junit.testparameterinjector.TestParameterInjectorUtils.JavaCompatibilityParameter;
+import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
+import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityParameter;
 import com.google.testing.junit.testparameterinjector.TestParameters.RepeatedTestParameters;
 import com.google.testing.junit.testparameterinjector.TestParameters.TestParametersValues;
 import com.google.testing.junit.testparameterinjector.TestParametersValuesProvider.Context;
@@ -96,7 +96,7 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
   public List<TestInfo> calculateTestInfos(TestInfo originalTest) {
     JavaCompatibilityExecutable constructorExecutable =
         JavaCompatibilityExecutable.create(
-            TestParameterInjectorUtils.getOnlyConstructor(originalTest.getTestClass()));
+            TestParameterInjectorInternalUtils.getOnlyConstructor(originalTest.getTestClass()));
     JavaCompatibilityExecutable testMethodExecutable =
         JavaCompatibilityExecutable.create(originalTest.getMethod());
 
@@ -197,7 +197,7 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
               .transform(
                   parameter -> parametersValues.parametersMap().get(parameter.maybeGetName().get()))
               .copyInto(new ArrayList<>(parameters.size()));
-      if (TestParameterInjectorUtils.isKotlinClass(executable.getDeclaringClass())) {
+      if (TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())) {
         parameterValues =
             KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
                 executable, parameterValues);
@@ -417,7 +417,7 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
             .transform(p -> testParametersValues.parametersMap().get(p.maybeGetName().get()))
             .copyInto(new ArrayList<>(parameters.size()));
     List<Object> adaptedValues =
-        TestParameterInjectorUtils.isKotlinClass(executable.getDeclaringClass())
+        TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())
             ? KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
                 executable, parameterValues)
             : parameterValues;
@@ -493,7 +493,7 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
   private static ImmutableList<JavaCompatibilityParameter> getParametersWithKotlinFallback(
       JavaCompatibilityExecutable executable) {
     return executable.getParametersWithFallback(
-        TestParameterInjectorUtils.isKotlinClass(executable.getDeclaringClass())
+        TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())
             ? KotlinHooksForTestParameterInjectorImpl.INSTANCE.getParameterNames(executable)
             : Optional.absent());
   }

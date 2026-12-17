@@ -312,7 +312,7 @@ abstract class PluggableTestRunner extends BlockJUnit4ClassRunner {
   private Object createTestForMethod(FrameworkMethod method) throws Exception {
     TestInfo testInfo = ((OverriddenFrameworkMethod) method).getTestInfo();
     Constructor<?> constructor =
-        TestParameterInjectorUtils.getOnlyConstructor(getTestClass().getJavaClass());
+        TestParameterInjectorInternalUtils.getOnlyConstructor(getTestClass().getJavaClass());
 
     // Construct a test instance
     Object testInstance;
@@ -338,10 +338,10 @@ abstract class PluggableTestRunner extends BlockJUnit4ClassRunner {
 
   @Override
   protected void validateOnlyOneConstructor(List<Throwable> errors) {
-    // Replace the default check by TestParameterInjectorUtils.validateOnlyOneConstructor() because
-    // it is more lenient.
+    // Replace the default check by TestParameterInjectorInternalUtils.validateOnlyOneConstructor()
+    // because it is more lenient.
     try {
-      TestParameterInjectorUtils.validateOnlyOneConstructor(
+      TestParameterInjectorInternalUtils.validateOnlyOneConstructor(
           getTestClass().getJavaClass(), /* allowNonPublicConstructor= */ false);
     } catch (RuntimeException e) {
       errors.add(e);
@@ -353,7 +353,8 @@ abstract class PluggableTestRunner extends BlockJUnit4ClassRunner {
     ExecutableValidationResult validationResult =
         getTestMethodProcessors()
             .validateConstructor(
-                TestParameterInjectorUtils.getOnlyConstructor(getTestClass().getJavaClass()));
+                TestParameterInjectorInternalUtils.getOnlyConstructor(
+                    getTestClass().getJavaClass()));
 
     if (validationResult.wasValidated()) {
       errorsReturned.addAll(validationResult.validationErrors());
