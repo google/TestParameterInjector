@@ -18,6 +18,7 @@ import com.google.common.base.Function;
 import com.google.common.base.Optional;
 import com.google.common.collect.ImmutableList;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorUtils.JavaCompatibilityExecutable;
+import java.util.List;
 import javax.annotation.Nullable;
 
 /**
@@ -51,4 +52,13 @@ interface KotlinHooksForTestParameterInjector {
       JavaCompatibilityExecutable executable,
       Function<Integer, Optional<ImmutableList<TestParameterValue>>> getExplicitValuesByIndex,
       Function<Integer, ImmutableList<TestParameterValue>> getImplicitValuesByIndex);
+
+  /**
+   * Adapts parameter values for invoking the given Kotlin executable via Java reflection.
+   *
+   * <p>For parameters whose Kotlin type is a {@code @JvmInline value class} that is unboxed in the
+   * JVM signature, any boxed value-class instance is unboxed via {@code unbox-impl()}.
+   */
+  List<Object> adaptParametersForJvmCall(
+      JavaCompatibilityExecutable executable, List<Object> parameterValues);
 }

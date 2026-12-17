@@ -143,11 +143,17 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       Constructor<?> constructor, TestInfo testInfo) {
     if (constructorHasTestParameterOnEveryParameterCache.getUnchecked(constructor)) {
       TestIndexHolder testIndexHolder = testInfo.getAnnotation(TestIndexHolder.class);
-      return Optional.of(
+      List<Object> parameters =
           FluentIterable.from(getParameterValuesForTest(testIndexHolder, testInfo.getTestClass()))
               .filter(p -> p.origin() == Origin.CONSTRUCTOR_PARAMETER)
               .transform(TestParameterValueHolder::unwrappedValue)
-              .copyInto(new ArrayList<>()));
+              .copyInto(new ArrayList<>());
+      if (TestParameterInjectorUtils.isKotlinClass(constructor.getDeclaringClass())) {
+        parameters =
+            KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
+                JavaCompatibilityExecutable.create(constructor), parameters);
+      }
+      return Optional.of(parameters);
     } else {
       return Optional.absent();
     }
@@ -158,11 +164,17 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     Method testMethod = testInfo.getMethod();
     if (methodHasTestParameterOnEveryParameterCache.getUnchecked(testMethod)) {
       TestIndexHolder testIndexHolder = testInfo.getAnnotation(TestIndexHolder.class);
-      return Optional.of(
+      List<Object> parameters =
           FluentIterable.from(getParameterValuesForTest(testIndexHolder, testInfo.getTestClass()))
               .filter(p -> p.origin() == Origin.METHOD_PARAMETER)
               .transform(TestParameterValueHolder::unwrappedValue)
-              .copyInto(new ArrayList<>()));
+              .copyInto(new ArrayList<>());
+      if (TestParameterInjectorUtils.isKotlinClass(testMethod.getDeclaringClass())) {
+        parameters =
+            KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
+                JavaCompatibilityExecutable.create(testMethod), parameters);
+      }
+      return Optional.of(parameters);
     } else {
       return Optional.absent();
     }
@@ -643,6 +655,11 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
             .filter(value -> value.origin() == Origin.CONSTRUCTOR_PARAMETER)
             .transform(TestParameterValueHolder::unwrappedValue)
             .copyInto(new ArrayList<>());
+    if (TestParameterInjectorUtils.isKotlinClass(constructor.getDeclaringClass())) {
+      constructorParameters =
+          KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
+              JavaCompatibilityExecutable.create(constructor), constructorParameters);
+    }
     try {
       Object testInstance = constructor.newInstance(constructorParameters.toArray());
       injectFieldValues(testInstance, testInstanceValues);
