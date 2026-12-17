@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableMap
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.TruthJUnit.assume
 import com.google.testing.junit.testparameterinjector.SharedTestUtilitiesJUnit4.SuccessfulTestCaseBase
+import com.google.testing.junit.testparameterinjector.TestParameters.TestParametersValues
 import java.util.Arrays
 import kotlin.annotation.AnnotationRetention.RUNTIME
 import kotlin.annotation.AnnotationTarget.CLASS
@@ -753,6 +754,54 @@ class TestParameterInjectorKotlinTest {
   }
 
   @RunAsTest
+  internal class TestParameters_MethodParam_WithValueClasses_ValuesProvider :
+    SuccessfulTestCaseBase() {
+    @TestParameters(valuesProvider = ValueClassesProvider::class)
+    @Test
+    fun test(
+      duration: Duration,
+      text: StringValueClass,
+      nullableText: NullableStringValueClass,
+      result: Result<String>,
+    ) {
+      storeTestParametersForThisTest(
+        duration,
+        text.onlyValue,
+        nullableText.onlyValue,
+        result.getOrNull() ?: result.exceptionOrNull()?.message,
+      )
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test-H9xcsRo[ok]", "1s:a:c:hello")
+        .put("test-H9xcsRo[err]", "2s:b:null:boom")
+        .buildOrThrow()
+    }
+
+    private class ValueClassesProvider : TestParametersValuesProvider() {
+      override fun provideValues(context: Context): List<TestParametersValues> {
+        return listOf(
+          TestParametersValues.builder()
+            .name("ok")
+            .addParameter("duration", 1.seconds)
+            .addParameter("text", StringValueClass("a"))
+            .addParameter("nullableText", NullableStringValueClass("c"))
+            .addParameter("result", Result.success("hello"))
+            .build(),
+          TestParametersValues.builder()
+            .name("err")
+            .addParameter("duration", 2.seconds)
+            .addParameter("text", StringValueClass("b"))
+            .addParameter("nullableText", NullableStringValueClass(null))
+            .addParameter("result", Result.failure<String>(IllegalStateException("boom")))
+            .build(),
+        )
+      }
+    }
+  }
+
+  @RunAsTest
   internal class TestParameters_ConstructorParam : SuccessfulTestCaseBase {
     val width: Int
 
@@ -804,6 +853,30 @@ class TestParameterInjectorKotlinTest {
   )
   internal class TestParameter_WithDefaultValues_NotViaTestValues {
     @Test fun test(@TestParameter height: Int = 12) {}
+  }
+
+  @RunAsTest(
+    failsWithMessage =
+      "Cannot map value 'DoubleValueClass(onlyValue=1.0)'" +
+        " (class = class com.google.testing.junit.testparameterinjector." +
+        "TestParameterInjectorKotlinTest\$DoubleValueClass) to parameter duration" +
+        " (class = class java.lang.Long)"
+  )
+  internal class TestParameters_MethodParam_WithMismatchedValueClass_ValuesProvider {
+    @TestParameters(valuesProvider = WrongValueClassProvider::class)
+    @Test
+    fun test(@Suppress("UNUSED_PARAMETER") duration: Duration) {}
+
+    private class WrongValueClassProvider : TestParametersValuesProvider() {
+      override fun provideValues(context: Context): List<TestParametersValues> {
+        return listOf(
+          TestParametersValues.builder()
+            .name("wrong")
+            .addParameter("duration", DoubleValueClass(1.0))
+            .build()
+        )
+      }
+    }
   }
 
   // ********** Test infrastructure ********** //
