@@ -211,7 +211,14 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
               continue;
             }
             declaredField.setAccessible(true);
-            declaredField.set(testInstance, testParameterValue.unwrappedValue());
+            Object fieldValue = testParameterValue.unwrappedValue();
+            if (TestParameterInjectorInternalUtils.isKotlinClass(
+                declaredField.getDeclaringClass())) {
+              fieldValue =
+                  KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptFieldValueForJvmSet(
+                      declaredField, fieldValue);
+            }
+            declaredField.set(testInstance, fieldValue);
             remainingTestParameterValuesForFieldInjection.remove(testParameterValue);
             break;
           }

@@ -18,9 +18,14 @@ import com.google.common.base.Function
 import com.google.common.base.Optional
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
+import com.google.common.cache.CacheLoader
+import com.google.common.cache.LoadingCache
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.ExecutionError
+import com.google.common.util.concurrent.UncheckedExecutionException
 import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable
 import java.lang.reflect.Constructor
+import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -29,8 +34,12 @@ import kotlin.jvm.kotlin
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
+import kotlin.reflect.KProperty
+import kotlin.reflect.KType
 import kotlin.reflect.KVisibility
+import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.jvm.javaConstructor
+import kotlin.reflect.jvm.javaField
 import kotlin.reflect.jvm.javaMethod
 
 /**
@@ -53,6 +62,28 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
 
   private val jvmCallAdapterCache: Cache<Any, JvmCallAdapter> =
     CacheBuilder.newBuilder().maximumSize(1000).build()
+
+  private val fieldUnboxerCache: LoadingCache<Field, Optional<ValueClassUnboxer>> =
+    CacheBuilder.newBuilder()
+      .maximumSize(1000)
+      .build(
+        object : CacheLoader<Field, Optional<ValueClassUnboxer>>() {
+          override fun load(field: Field): Optional<ValueClassUnboxer> {
+            return try {
+              val property = fieldToProperty(field) ?: return Optional.absent()
+              Optional.fromNullable(createUnboxerIfNeeded(property.returnType, field.type))
+            } catch (e: LinkageError) {
+              // Rethrow NoClassDefFoundError and similar linkage errors. We don't want to swallow
+              // these.
+              throw e
+            } catch (_: Error) {
+              // For some Android classes, kotlin reflection fails because of a Kotlin-internal
+              // consistency check. This is a workaround to avoid breaking these tests.
+              Optional.absent()
+            }
+          }
+        }
+      )
 
   override fun getConstructors(
     clazz: Class<*>,
@@ -197,17 +228,27 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
     executable: JavaCompatibilityExecutable,
     parameterValues: List<Any?>,
   ): List<Any?> {
-    val adapter =
-      try {
-        jvmCallAdapterCache.get(executable.javaReflectVersion) { createJvmCallAdapter(executable) }
-      } catch (e: ExecutionException) {
-        when (val cause = e.cause) {
-          is RuntimeException -> throw cause
-          is Error -> throw cause
-          else -> throw RuntimeException(cause ?: e)
-        }
-      }
+    val adapter = unwrapCacheExceptions {
+      jvmCallAdapterCache.get(executable.javaReflectVersion) { createJvmCallAdapter(executable) }
+    }
     return adapter.adapt(parameterValues)
+  }
+
+  override fun adaptFieldValueForJvmSet(field: Field, value: Any?): Any? {
+    val unboxer = unwrapCacheExceptions { fieldUnboxerCache.get(field) }.orNull() ?: return value
+    return unboxer.maybeUnbox(value)
+  }
+
+  private inline fun <T> unwrapCacheExceptions(block: () -> T): T {
+    return try {
+      block()
+    } catch (e: UncheckedExecutionException) {
+      throw e.cause ?: e
+    } catch (e: ExecutionError) {
+      throw e.cause ?: e
+    } catch (e: ExecutionException) {
+      throw RuntimeException(e.cause ?: e)
+    }
   }
 
   private fun createJvmCallAdapter(executable: JavaCompatibilityExecutable): JvmCallAdapter {
@@ -241,21 +282,46 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
     }
 
     val unboxers = parameters.mapIndexed { index, parameter ->
-      createUnboxerIfNeeded(parameter, jvmParameterTypes[index])
+      createUnboxerIfNeeded(parameter.type, jvmParameterTypes[index])
     }
     return JvmCallAdapter(unboxers, appendNullDefaultConstructorMarker)
   }
 
-  private fun createUnboxerIfNeeded(
-    parameter: KParameter,
-    jvmParameterType: Class<*>,
-  ): ValueClassUnboxer? {
-    val kClass = parameter.type.classifier as? KClass<*> ?: return null
-    if (!kClass.isValue || jvmParameterType == kClass.java) {
+  private fun createUnboxerIfNeeded(kotlinType: KType, jvmType: Class<*>): ValueClassUnboxer? {
+    val kClass = kotlinType.classifier as? KClass<*> ?: return null
+    if (jvmType == kClass.java || !kClass.isValue) {
       return null
     }
     val unboxMethod = kClass.java.getDeclaredMethod("unbox-impl").apply { isAccessible = true }
     return ValueClassUnboxer(kClass.java, unboxMethod)
+  }
+
+  private fun fieldToProperty(field: Field): KProperty<*>? {
+    val properties =
+      try {
+        field.declaringClass.kotlin.declaredMemberProperties
+      } catch (e: LinkageError) {
+        // Rethrow NoClassDefFoundError and similar linkage errors. We don't want to swallow these.
+        throw e
+      } catch (_: Error) {
+        // For some Android classes, kotlin reflection fails because of a Kotlin-internal
+        // consistency check. This is a workaround to avoid breaking these tests.
+        return null
+      }
+    for (property in properties) {
+      val javaField =
+        try {
+          property.javaField
+        } catch (e: LinkageError) {
+          throw e
+        } catch (_: Error) {
+          continue
+        }
+      if (javaField == field) {
+        return property
+      }
+    }
+    return null
   }
 
   private fun maybeBoxForKotlinCall(

@@ -19,6 +19,7 @@ import com.google.common.base.Optional;
 import com.google.common.collect.ImmutableList;
 import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.util.List;
 import javax.annotation.Nullable;
 
@@ -74,4 +75,13 @@ interface KotlinHooksForTestParameterInjector {
    */
   List<Object> adaptParametersForJvmCall(
       JavaCompatibilityExecutable executable, List<Object> parameterValues);
+
+  /**
+   * Adapts a value for setting on the given Kotlin field via Java reflection.
+   *
+   * <p>If the field's Kotlin property type is a {@code @JvmInline value class} that is unboxed in
+   * the JVM field type, any boxed value-class instance is unboxed via {@code unbox-impl()}.
+   */
+  @Nullable
+  Object adaptFieldValueForJvmSet(Field field, @Nullable Object value);
 }
