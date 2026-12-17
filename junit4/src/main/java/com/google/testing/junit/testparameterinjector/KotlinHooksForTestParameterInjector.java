@@ -18,6 +18,7 @@ import com.google.common.base.Function;
 import com.google.common.base.Optional;
 import com.google.common.collect.ImmutableList;
 import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
+import java.lang.reflect.Constructor;
 import java.util.List;
 import javax.annotation.Nullable;
 
@@ -30,6 +31,16 @@ import javax.annotation.Nullable;
  * https://youtrack.jetbrains.com/issue/KTLC-271).
  */
 interface KotlinHooksForTestParameterInjector {
+
+  /**
+   * Returns the Java constructors corresponding to the Kotlin constructors of {@code clazz}, if
+   * they can be determined.
+   *
+   * <p>Returns only public/internal constructors if any exist or if {@code
+   * allowNonPublicConstructor} is false; otherwise returns all constructors.
+   */
+  Optional<ImmutableList<Constructor<?>>> getConstructors(
+      Class<?> clazz, boolean allowNonPublicConstructor);
 
   /** Returns the parameter names of the given Kotlin executable, if they can be determined. */
   Optional<ImmutableList<String>> getParameterNames(JavaCompatibilityExecutable executable);
@@ -57,7 +68,9 @@ interface KotlinHooksForTestParameterInjector {
    * Adapts parameter values for invoking the given Kotlin executable via Java reflection.
    *
    * <p>For parameters whose Kotlin type is a {@code @JvmInline value class} that is unboxed in the
-   * JVM signature, any boxed value-class instance is unboxed via {@code unbox-impl()}.
+   * JVM signature, any boxed value-class instance is unboxed via {@code unbox-impl()}. For Kotlin
+   * synthetic constructors that take a trailing {@code DefaultConstructorMarker}, a {@code null}
+   * marker argument is appended.
    */
   List<Object> adaptParametersForJvmCall(
       JavaCompatibilityExecutable executable, List<Object> parameterValues);

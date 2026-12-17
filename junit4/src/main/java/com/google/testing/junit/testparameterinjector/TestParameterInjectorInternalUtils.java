@@ -17,11 +17,13 @@ package com.google.testing.junit.testparameterinjector;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.Iterables.getOnlyElement;
 
+import com.google.common.base.Optional;
 import com.google.common.collect.FluentIterable;
 import com.google.common.collect.ImmutableList;
 import java.lang.reflect.Constructor;
 
 /** Internal utility methods for the test runner and method processors. */
+@SuppressWarnings("KotlinInternal")
 final class TestParameterInjectorInternalUtils {
 
   static Constructor<?> getOnlyConstructor(Class<?> testClass) {
@@ -50,6 +52,21 @@ final class TestParameterInjectorInternalUtils {
       constructors = ImmutableList.copyOf(testClass.getDeclaredConstructors());
     }
 
+    if (isKotlinClass(testClass) && hasSyntheticKotlinConstructor(constructors)) {
+      Optional<ImmutableList<Constructor<?>>> maybeKotlinConstructors =
+          KotlinHooksForTestParameterInjectorImpl.INSTANCE.getConstructors(
+              testClass, allowNonPublicConstructor);
+      if (maybeKotlinConstructors.isPresent()) {
+        ImmutableList<Constructor<?>> kotlinConstructors = maybeKotlinConstructors.get();
+        checkState(
+            kotlinConstructors.size() == 1,
+            "%s: Expected exactly one constructor, but got %s",
+            testClass.getSimpleName(),
+            kotlinConstructors);
+        return getOnlyElement(kotlinConstructors);
+      }
+    }
+
     constructors =
         FluentIterable.from(constructors)
             .filter(c ->
@@ -73,6 +90,11 @@ final class TestParameterInjectorInternalUtils {
         testClass.getSimpleName(),
         constructors);
     return getOnlyElement(constructors);
+  }
+
+  private static boolean hasSyntheticKotlinConstructor(ImmutableList<Constructor<?>> constructors) {
+    return FluentIterable.from(constructors)
+        .anyMatch(TestParameterInjectorSharedUtils::hasTrailingKotlinDefaultConstructorMarker);
   }
 
   static boolean isKotlinClass(Class<?> clazz) {

@@ -353,6 +353,43 @@ class TestParameterInjectorKotlinTest {
   }
 
   @RunAsTest
+  internal class TestParameter_PrimaryConstructorParam_WithValueClass(
+    @TestParameter("a", "b") private val param: StringValueClass
+  ) : SuccessfulTestCaseBase() {
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(param.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[a]", "a")
+        .put("test[b]", "b")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_PrimaryConstructorParam_WithValueClass_AndPrivateConstructor(
+    @TestParameter("a", "b") private val param: StringValueClass
+  ) : SuccessfulTestCaseBase() {
+    @Suppress("unused") private constructor() : this(StringValueClass("unused"))
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(param.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[a]", "a")
+        .put("test[b]", "b")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
   internal class TestParameter_MethodParam_WithDuration_ValuesProvider : SuccessfulTestCaseBase() {
     @Test
     fun testDuration(@TestParameter(valuesProvider = DurationProvider::class) duration: Duration) {
@@ -824,6 +861,74 @@ class TestParameterInjectorKotlinTest {
     }
   }
 
+  @RunAsTest
+  internal class TestParameters_ConstructorParam_WithValueClass : SuccessfulTestCaseBase {
+    val height: DoubleValueClass
+
+    @TestParameters("{height: 8}")
+    @TestParameters("{height: 2.5}")
+    constructor(height: DoubleValueClass) {
+      this.height = height
+    }
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(height.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[{height: 8}]", "8.0")
+        .put("test[{height: 2.5}]", "2.5")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameters_ConstructorParam_WithValueClasses_ValuesProvider
+  @TestParameters(valuesProvider = ValueClassesProvider::class)
+  constructor(
+    private val duration: Duration,
+    private val text: StringValueClass,
+    private val result: Result<String>,
+  ) : SuccessfulTestCaseBase() {
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(
+        duration,
+        text.onlyValue,
+        result.getOrNull() ?: result.exceptionOrNull()?.message,
+      )
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[ok]", "1s:a:hello")
+        .put("test[err]", "2s:b:boom")
+        .buildOrThrow()
+    }
+
+    private class ValueClassesProvider : TestParametersValuesProvider() {
+      override fun provideValues(context: Context): List<TestParametersValues> {
+        return listOf(
+          TestParametersValues.builder()
+            .name("ok")
+            .addParameter("duration", 1.seconds)
+            .addParameter("text", StringValueClass("a"))
+            .addParameter("result", Result.success("hello"))
+            .build(),
+          TestParametersValues.builder()
+            .name("err")
+            .addParameter("duration", 2.seconds)
+            .addParameter("text", StringValueClass("b"))
+            .addParameter("result", Result.failure<String>(IllegalStateException("boom")))
+            .build(),
+        )
+      }
+    }
+  }
+
   @RunAsTest(
     failsWithMessage =
       "TestParameter_WithDefaultValues_CombinedExplicitAndDefaultParameter.test():" +
@@ -877,6 +982,28 @@ class TestParameterInjectorKotlinTest {
         )
       }
     }
+  }
+
+  @RunAsTest(
+    failsWithMessage =
+      "Found 1 issues while initializing the test runner:\n\n" +
+        "  - java.lang.IllegalStateException: ErrorProtectedConstructor_WithValueClass:" +
+        " Expected exactly one constructor, but got []"
+  )
+  internal class ErrorProtectedConstructor_WithValueClass
+  protected constructor(@TestParameter("a", "b") private val param: StringValueClass) {
+    @Test fun test() {}
+  }
+
+  @RunAsTest(
+    failsWithMessage =
+      "Found 1 issues while initializing the test runner:\n\n" +
+        "  - java.lang.IllegalStateException: ErrorPrivateConstructor_WithDefaultValue:" +
+        " Expected exactly one constructor, but got []"
+  )
+  internal class ErrorPrivateConstructor_WithDefaultValue
+  private constructor(private val duration: Duration = 1.seconds) {
+    @Test fun test() {}
   }
 
   // ********** Test infrastructure ********** //

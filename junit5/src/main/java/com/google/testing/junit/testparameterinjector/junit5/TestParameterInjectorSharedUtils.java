@@ -29,10 +29,28 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
+import java.util.Arrays;
 import javax.annotation.Nullable;
 
 /** Shared utility methods usable across all build targets in this package. */
 final class TestParameterInjectorSharedUtils {
+
+  /**
+   * Returns whether {@code constructor} is a Kotlin synthetic constructor with a trailing {@code
+   * kotlin.jvm.internal.DefaultConstructorMarker} parameter (for example, the public accessor
+   * constructor Kotlin generates when a constructor takes a {@code @JvmInline value class}
+   * parameter whose JVM representation is unboxed).
+   */
+  static boolean hasTrailingKotlinDefaultConstructorMarker(Constructor<?> constructor) {
+    if (!constructor.isSynthetic()) {
+      return false;
+    }
+    Class<?>[] parameterTypes = constructor.getParameterTypes();
+    return parameterTypes.length > 0
+        && parameterTypes[parameterTypes.length - 1]
+            .getName()
+            .equals("kotlin.jvm.internal.DefaultConstructorMarker");
+  }
 
   static ImmutableList<Annotation> filterSingleAndRepeatedAnnotations(
       Annotation[] allAnnotations, Class<? extends Annotation> annotationType) {
@@ -169,6 +187,14 @@ final class TestParameterInjectorSharedUtils {
     }
 
     static JavaCompatibilityExecutable create(Constructor<?> constructor) {
+      // Exclude the trailing synthetic Kotlin DefaultConstructorMarker parameter (if present) so
+      // callers only inspect declared constructor parameters. Assumes callers do not pass Kotlin
+      // default-argument synthetic constructors (which also include a preceding int bitmask
+      // parameter), as TestParameterInjectorInternalUtils.getOnlyConstructor filters those out.
+      int parameterCount =
+          hasTrailingKotlinDefaultConstructorMarker(constructor)
+              ? constructor.getParameterTypes().length - 1
+              : constructor.getParameterTypes().length;
       return new JavaCompatibilityExecutable() {
         @Override
         String getHumanReadableNameSummary() {
@@ -212,22 +238,39 @@ final class TestParameterInjectorSharedUtils {
 
         @Override
         Annotation[][] getParameterAnnotations() {
-          return constructor.getParameterAnnotations();
+          Annotation[][] annotations = constructor.getParameterAnnotations();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return annotations.length > parameterCount
+              ? Arrays.copyOf(annotations, parameterCount)
+              : annotations;
         }
 
         @Override
         Class<?>[] getParameterTypes() {
-          return constructor.getParameterTypes();
+          Class<?>[] parameterTypes = constructor.getParameterTypes();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return parameterTypes.length > parameterCount
+              ? Arrays.copyOf(parameterTypes, parameterCount)
+              : parameterTypes;
         }
 
         @Override
         Type[] getGenericParameterTypes() {
-          return constructor.getGenericParameterTypes();
+          Type[] genericParameterTypes = constructor.getGenericParameterTypes();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return genericParameterTypes.length > parameterCount
+              ? Arrays.copyOf(genericParameterTypes, parameterCount)
+              : genericParameterTypes;
         }
 
         @Override
         ImmutableList<JavaCompatibilityParameter> getParameters() {
-          return FluentIterable.from(constructor.getParameters())
+          Parameter[] parameters = constructor.getParameters();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          if (parameters.length > parameterCount) {
+            parameters = Arrays.copyOf(parameters, parameterCount);
+          }
+          return FluentIterable.from(parameters)
               .transform(JavaCompatibilityParameter::create)
               .toList();
         }
