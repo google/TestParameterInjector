@@ -811,7 +811,10 @@ class TestParameterInjectorKotlinTest {
     }
   }
 
-  @RunAsTest
+  // Fails with kotlin-reflect before 2.3.20, which cannot call a function with its default values
+  // if one of its parameters is a value class with a nullable underlying type:
+  // https://youtrack.jetbrains.com/issue/KT-57357
+  @RunAsTest(minKotlinVersion = "2.3.20")
   internal class TestParameter_WithDefaultValues_OnMethod_WithNullableValueClasses :
     SuccessfulTestCaseBase() {
 
@@ -883,7 +886,8 @@ class TestParameterInjectorKotlinTest {
     }
   }
 
-  @RunAsTest
+  // Fails with kotlin-reflect before 2.3.20 in the same way as the test class above.
+  @RunAsTest(minKotlinVersion = "2.3.20")
   internal class TestParameter_WithDefaultValues_OnMethod_WithGenericValueClasses :
     SuccessfulTestCaseBase() {
 
@@ -1311,6 +1315,7 @@ class TestParameterInjectorKotlinTest {
   @Test
   fun test_success() {
     assume().that(runAsTestAnnotation().failsWithMessage).isEmpty()
+    assumeKotlinVersionIsSupported()
 
     SharedTestUtilitiesJUnit4.runTestsAndAssertNoFailures(
       object : PluggableTestRunner(testClass) {}
@@ -1320,6 +1325,7 @@ class TestParameterInjectorKotlinTest {
   @Test
   fun test_failure() {
     assume().that(runAsTestAnnotation().failsWithMessage).isNotEmpty()
+    assumeKotlinVersionIsSupported()
 
     val throwable =
       assertThrows(Throwable::class.java) {
@@ -1333,6 +1339,19 @@ class TestParameterInjectorKotlinTest {
 
   private fun runAsTestAnnotation(): RunAsTest = testClass.getAnnotation(RunAsTest::class.java)!!
 
+  private fun assumeKotlinVersionIsSupported() {
+    val minKotlinVersion = runAsTestAnnotation().minKotlinVersion
+    if (minKotlinVersion.isNotEmpty()) {
+      val (major, minor, patch) = minKotlinVersion.split(".").map { it.toInt() }
+      // This is the version of kotlin-stdlib. kotlin-reflect has the same version in all builds of
+      // this test.
+      assume()
+        .withMessage("Needs Kotlin %s or newer", minKotlinVersion)
+        .that(KotlinVersion.CURRENT.isAtLeast(major, minor, patch))
+        .isTrue()
+    }
+  }
+
   companion object {
     @JvmStatic
     @Parameters(name = "{0}")
@@ -1344,7 +1363,16 @@ class TestParameterInjectorKotlinTest {
     }
   }
 
-  @Target(CLASS) @Retention(RUNTIME) annotation class RunAsTest(val failsWithMessage: String = "")
+  @Target(CLASS)
+  @Retention(RUNTIME)
+  annotation class RunAsTest(
+    val failsWithMessage: String = "",
+    /**
+     * The oldest Kotlin version that the test class passes with (e.g. "2.3.20"). The test class is
+     * skipped when running with an older version. Empty means that it passes with all versions.
+     */
+    val minKotlinVersion: String = "",
+  )
 
   // ********** Test subtypes ********** //
   enum class Color {
