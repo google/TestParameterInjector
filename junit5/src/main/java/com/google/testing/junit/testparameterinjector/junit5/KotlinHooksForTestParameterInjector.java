@@ -17,7 +17,10 @@ package com.google.testing.junit.testparameterinjector.junit5;
 import com.google.common.base.Function;
 import com.google.common.base.Optional;
 import com.google.common.collect.ImmutableList;
-import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorUtils.JavaCompatibilityExecutable;
+import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.util.List;
 import javax.annotation.Nullable;
 
 /**
@@ -29,6 +32,16 @@ import javax.annotation.Nullable;
  * https://youtrack.jetbrains.com/issue/KTLC-271).
  */
 interface KotlinHooksForTestParameterInjector {
+
+  /**
+   * Returns the Java constructors corresponding to the Kotlin constructors of {@code clazz}, if
+   * they can be determined.
+   *
+   * <p>Returns only public/internal constructors if any exist or if {@code
+   * allowNonPublicConstructor} is false; otherwise returns all constructors.
+   */
+  Optional<ImmutableList<Constructor<?>>> getConstructors(
+      Class<?> clazz, boolean allowNonPublicConstructor);
 
   /** Returns the parameter names of the given Kotlin executable, if they can be determined. */
   Optional<ImmutableList<String>> getParameterNames(JavaCompatibilityExecutable executable);
@@ -51,4 +64,24 @@ interface KotlinHooksForTestParameterInjector {
       JavaCompatibilityExecutable executable,
       Function<Integer, Optional<ImmutableList<TestParameterValue>>> getExplicitValuesByIndex,
       Function<Integer, ImmutableList<TestParameterValue>> getImplicitValuesByIndex);
+
+  /**
+   * Adapts parameter values for invoking the given Kotlin executable via Java reflection.
+   *
+   * <p>For parameters whose Kotlin type is a {@code @JvmInline value class} that is unboxed in the
+   * JVM signature, any boxed value-class instance is unboxed via {@code unbox-impl()}. For Kotlin
+   * synthetic constructors that take a trailing {@code DefaultConstructorMarker}, a {@code null}
+   * marker argument is appended.
+   */
+  List<Object> adaptParametersForJvmCall(
+      JavaCompatibilityExecutable executable, List<Object> parameterValues);
+
+  /**
+   * Adapts a value for setting on the given Kotlin field via Java reflection.
+   *
+   * <p>If the field's Kotlin property type is a {@code @JvmInline value class} that is unboxed in
+   * the JVM field type, any boxed value-class instance is unboxed via {@code unbox-impl()}.
+   */
+  @Nullable
+  Object adaptFieldValueForJvmSet(Field field, @Nullable Object value);
 }

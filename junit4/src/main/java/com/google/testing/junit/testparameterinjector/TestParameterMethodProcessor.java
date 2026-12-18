@@ -40,8 +40,8 @@ import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.google.common.util.concurrent.UncheckedExecutionException;
 import com.google.testing.junit.testparameterinjector.TestInfo.TestInfoParameter;
-import com.google.testing.junit.testparameterinjector.TestParameterInjectorUtils.JavaCompatibilityExecutable;
-import com.google.testing.junit.testparameterinjector.TestParameterInjectorUtils.JavaCompatibilityParameter;
+import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
+import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityParameter;
 import com.google.testing.junit.testparameterinjector.TestParameterValuesProvider.Context;
 import com.google.testing.junit.testparameterinjector.TestParameter.DefaultTestParameterValuesProvider;
 import com.google.testing.junit.testparameterinjector.TestParameter.TestParameterValuesProvider;
@@ -89,7 +89,8 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
               .build(
                   CacheLoader.from(constructor ->
                       isValidAndContainsRelevantAnnotations(
-                          constructor.getParameterAnnotations())));
+                          JavaCompatibilityExecutable.create(constructor)
+                              .getParameterAnnotations())));
 
   /** Calculates the cartesian product of all relevant @TestParameter values. */
   @Override
@@ -143,11 +144,17 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       Constructor<?> constructor, TestInfo testInfo) {
     if (constructorHasTestParameterOnEveryParameterCache.getUnchecked(constructor)) {
       TestIndexHolder testIndexHolder = testInfo.getAnnotation(TestIndexHolder.class);
-      return Optional.of(
+      List<Object> parameters =
           FluentIterable.from(getParameterValuesForTest(testIndexHolder, testInfo.getTestClass()))
               .filter(p -> p.origin() == Origin.CONSTRUCTOR_PARAMETER)
               .transform(TestParameterValueHolder::unwrappedValue)
-              .copyInto(new ArrayList<>()));
+              .copyInto(new ArrayList<>());
+      if (TestParameterInjectorInternalUtils.isKotlinClass(constructor.getDeclaringClass())) {
+        parameters =
+            KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
+                JavaCompatibilityExecutable.create(constructor), parameters);
+      }
+      return Optional.of(parameters);
     } else {
       return Optional.absent();
     }
@@ -158,11 +165,17 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     Method testMethod = testInfo.getMethod();
     if (methodHasTestParameterOnEveryParameterCache.getUnchecked(testMethod)) {
       TestIndexHolder testIndexHolder = testInfo.getAnnotation(TestIndexHolder.class);
-      return Optional.of(
+      List<Object> parameters =
           FluentIterable.from(getParameterValuesForTest(testIndexHolder, testInfo.getTestClass()))
               .filter(p -> p.origin() == Origin.METHOD_PARAMETER)
               .transform(TestParameterValueHolder::unwrappedValue)
-              .copyInto(new ArrayList<>()));
+              .copyInto(new ArrayList<>());
+      if (TestParameterInjectorInternalUtils.isKotlinClass(testMethod.getDeclaringClass())) {
+        parameters =
+            KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
+                JavaCompatibilityExecutable.create(testMethod), parameters);
+      }
+      return Optional.of(parameters);
     } else {
       return Optional.absent();
     }
@@ -198,7 +211,14 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
               continue;
             }
             declaredField.setAccessible(true);
-            declaredField.set(testInstance, testParameterValue.unwrappedValue());
+            Object fieldValue = testParameterValue.unwrappedValue();
+            if (TestParameterInjectorInternalUtils.isKotlinClass(
+                declaredField.getDeclaringClass())) {
+              fieldValue =
+                  KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptFieldValueForJvmSet(
+                      declaredField, fieldValue);
+            }
+            declaredField.set(testInstance, fieldValue);
             remainingTestParameterValuesForFieldInjection.remove(testParameterValue);
             break;
           }
@@ -372,7 +392,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
           () -> {
             JavaCompatibilityExecutable constructorExecutable =
                 JavaCompatibilityExecutable.create(
-                    TestParameterInjectorUtils.getOnlyConstructor(testClass));
+                    TestParameterInjectorInternalUtils.getOnlyConstructor(testClass));
             JavaCompatibilityExecutable methodExecutable =
                 JavaCompatibilityExecutable.create(method);
 
@@ -474,7 +494,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
                     .asSet())
             .toList();
 
-    if (TestParameterInjectorUtils.isKotlinClass(testClass)) {
+    if (TestParameterInjectorInternalUtils.isKotlinClass(testClass)) {
       annotations = applyKotlinDuplicateAnnotationWorkaround(annotations, testClass);
     }
 
@@ -500,17 +520,18 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
    */
   private static List<AnnotationWithMetadata> applyKotlinDuplicateAnnotationWorkaround(
       List<AnnotationWithMetadata> fieldAnnotations, Class<?> testClass) {
-    Constructor<?> constructor = TestParameterInjectorUtils.getOnlyConstructor(testClass);
+    JavaCompatibilityExecutable constructorExecutable =
+        JavaCompatibilityExecutable.create(
+            TestParameterInjectorInternalUtils.getOnlyConstructor(testClass));
 
-    if (!isValidAndContainsRelevantAnnotations(constructor.getParameterAnnotations())) {
+    if (!isValidAndContainsRelevantAnnotations(constructorExecutable.getParameterAnnotations())) {
       // Return early if there are no @TestParameter annotations on the constructor parameters. The
       // remainder of this method can assume there are only @TestParameter-annotated parameters.
       return fieldAnnotations;
     }
 
     List<AnnotationWithMetadata> constructorAnnotations =
-        getAnnotationWithMetadataListWithType(
-            JavaCompatibilityExecutable.create(constructor), testClass);
+        getAnnotationWithMetadataListWithType(constructorExecutable, testClass);
 
     ImmutableList.Builder<AnnotationWithMetadata> resultBuilder = ImmutableList.builder();
     for (AnnotationWithMetadata fieldAnnotation : fieldAnnotations) {
@@ -621,7 +642,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
   /** Returns whether at least one parameter of the given executable has a Kotlin default value. */
   private static boolean hasKotlinDefaultParameters(JavaCompatibilityExecutable executable) {
     return isValidAndContainsRelevantAnnotations(executable.getParameterAnnotations())
-        && TestParameterInjectorUtils.isKotlinClass(executable.getDeclaringClass())
+        && TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())
         && KotlinHooksForTestParameterInjectorImpl.INSTANCE.hasOptionalParameters(executable);
   }
 
@@ -631,10 +652,13 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
    */
   private static Object createTestInstance(
       Class<?> testClass, List<TestParameterValueHolder> testInstanceValues) {
-    Constructor<?> constructor = TestParameterInjectorUtils.getOnlyConstructor(testClass);
+    Constructor<?> constructor = TestParameterInjectorInternalUtils.getOnlyConstructor(testClass);
+    JavaCompatibilityExecutable constructorExecutable =
+        JavaCompatibilityExecutable.create(constructor);
     checkState(
-        constructor.getParameterTypes().length == 0
-            || isValidAndContainsRelevantAnnotations(constructor.getParameterAnnotations()),
+        constructorExecutable.getParameterTypes().length == 0
+            || isValidAndContainsRelevantAnnotations(
+                constructorExecutable.getParameterAnnotations()),
         "%s: Expected each constructor parameter to be annotated with @TestParameter",
         testClass.getName());
 
@@ -643,6 +667,11 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
             .filter(value -> value.origin() == Origin.CONSTRUCTOR_PARAMETER)
             .transform(TestParameterValueHolder::unwrappedValue)
             .copyInto(new ArrayList<>());
+    if (TestParameterInjectorInternalUtils.isKotlinClass(constructor.getDeclaringClass())) {
+      constructorParameters =
+          KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
+              constructorExecutable, constructorParameters);
+    }
     try {
       Object testInstance = constructor.newInstance(constructorParameters.toArray());
       injectFieldValues(testInstance, testInstanceValues);
@@ -705,7 +734,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       return ImmutableList.of();
     }
     Optional<ImmutableList<String>> maybeNamesFromKotlin =
-        TestParameterInjectorUtils.isKotlinClass(executable.getDeclaringClass())
+        TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())
             ? KotlinHooksForTestParameterInjectorImpl.INSTANCE.getParameterNames(executable)
             : Optional.absent();
 

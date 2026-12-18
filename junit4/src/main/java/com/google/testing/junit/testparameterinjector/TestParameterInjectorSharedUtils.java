@@ -15,7 +15,6 @@
 package com.google.testing.junit.testparameterinjector;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.Iterables.getOnlyElement;
 
 import com.google.common.base.Function;
@@ -23,7 +22,6 @@ import com.google.common.base.Optional;
 import com.google.common.base.Supplier;
 import com.google.common.collect.FluentIterable;
 import com.google.common.collect.ImmutableList;
-import com.google.testing.junit.testparameterinjector.TestParameterInjectorUtils.JavaCompatibilityParameter;
 import java.lang.annotation.Annotation;
 import java.lang.annotation.Repeatable;
 import java.lang.reflect.Constructor;
@@ -31,65 +29,27 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
+import java.util.Arrays;
 import javax.annotation.Nullable;
 
-/** Shared utility methods. */
-class TestParameterInjectorUtils {
-
-  static Constructor<?> getOnlyConstructor(Class<?> testClass) {
-    return getOnlyConstructorInternal(testClass, /* allowNonPublicConstructor= */ true);
-  }
-
-  static void validateOnlyOneConstructor(Class<?> testClass, boolean allowNonPublicConstructor) {
-    Constructor<?> unused = getOnlyConstructorInternal(testClass, allowNonPublicConstructor);
-  }
+/** Shared utility methods usable across all build targets in this package. */
+final class TestParameterInjectorSharedUtils {
 
   /**
-   * Return the only public constructor of the given test class. If there is none, return the only
-   * constructor.
-   *
-   * <p>Normally, there should be exactly one constructor (public or other), but some frameworks
-   * introduce an extra non-public constructor (see
-   * https://github.com/google/TestParameterInjector/issues/40).
+   * Returns whether {@code constructor} is a Kotlin synthetic constructor with a trailing {@code
+   * kotlin.jvm.internal.DefaultConstructorMarker} parameter (for example, the public accessor
+   * constructor Kotlin generates when a constructor takes a {@code @JvmInline value class}
+   * parameter whose JVM representation is unboxed).
    */
-  private static Constructor<?> getOnlyConstructorInternal(
-      Class<?> testClass, boolean allowNonPublicConstructor) {
-    ImmutableList<Constructor<?>> constructors = ImmutableList.copyOf(testClass.getConstructors());
-
-    if (allowNonPublicConstructor && constructors.isEmpty()) {
-      // There are no public constructors. This is likely a JUnit5 test, so we should take the only
-      // non-public constructor instead.
-      constructors = ImmutableList.copyOf(testClass.getDeclaredConstructors());
+  static boolean hasTrailingKotlinDefaultConstructorMarker(Constructor<?> constructor) {
+    if (!constructor.isSynthetic()) {
+      return false;
     }
-
-    constructors =
-        FluentIterable.from(constructors)
-            .filter(c ->
-                // Filter out synthetic constructors introduced by the compiler. This is a
-                // fix to cope with an extra Kotlin-introduced constructor when it has default
-                // parameter values (with a bit mask and a DefaultConstructorMarker).
-                !c.isSynthetic())
-            .toList();
-
-    if (constructors.size() == 2 && isKotlinClass(testClass)) {
-      // Kotlin hack: If a constructor has only parameters with default values, then there will be
-      // two public constructors: one with the parameters and one with no parameters. We only care
-      // about the former one. See b/463217659.
-      constructors =
-          FluentIterable.from(constructors).filter(c -> c.getParameterTypes().length > 0).toList();
-    }
-
-    checkState(
-        constructors.size() == 1,
-        "%s: Expected exactly one constructor, but got %s",
-        testClass.getSimpleName(),
-        constructors);
-    return getOnlyElement(constructors);
-  }
-
-  static boolean isKotlinClass(Class<?> clazz) {
-    return FluentIterable.from(clazz.getDeclaredAnnotations())
-        .anyMatch(annotation -> annotation.annotationType().getName().equals("kotlin.Metadata"));
+    Class<?>[] parameterTypes = constructor.getParameterTypes();
+    return parameterTypes.length > 0
+        && parameterTypes[parameterTypes.length - 1]
+            .getName()
+            .equals("kotlin.jvm.internal.DefaultConstructorMarker");
   }
 
   static ImmutableList<Annotation> filterSingleAndRepeatedAnnotations(
@@ -137,7 +97,7 @@ class TestParameterInjectorUtils {
     }
   }
 
-  private TestParameterInjectorUtils() {}
+  private TestParameterInjectorSharedUtils() {}
 
   /**
    * Represents a Java method or constructor.
@@ -227,6 +187,14 @@ class TestParameterInjectorUtils {
     }
 
     static JavaCompatibilityExecutable create(Constructor<?> constructor) {
+      // Exclude the trailing synthetic Kotlin DefaultConstructorMarker parameter (if present) so
+      // callers only inspect declared constructor parameters. Assumes callers do not pass Kotlin
+      // default-argument synthetic constructors (which also include a preceding int bitmask
+      // parameter), as TestParameterInjectorInternalUtils.getOnlyConstructor filters those out.
+      int parameterCount =
+          hasTrailingKotlinDefaultConstructorMarker(constructor)
+              ? constructor.getParameterTypes().length - 1
+              : constructor.getParameterTypes().length;
       return new JavaCompatibilityExecutable() {
         @Override
         String getHumanReadableNameSummary() {
@@ -270,22 +238,39 @@ class TestParameterInjectorUtils {
 
         @Override
         Annotation[][] getParameterAnnotations() {
-          return constructor.getParameterAnnotations();
+          Annotation[][] annotations = constructor.getParameterAnnotations();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return annotations.length > parameterCount
+              ? Arrays.copyOf(annotations, parameterCount)
+              : annotations;
         }
 
         @Override
         Class<?>[] getParameterTypes() {
-          return constructor.getParameterTypes();
+          Class<?>[] parameterTypes = constructor.getParameterTypes();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return parameterTypes.length > parameterCount
+              ? Arrays.copyOf(parameterTypes, parameterCount)
+              : parameterTypes;
         }
 
         @Override
         Type[] getGenericParameterTypes() {
-          return constructor.getGenericParameterTypes();
+          Type[] genericParameterTypes = constructor.getGenericParameterTypes();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return genericParameterTypes.length > parameterCount
+              ? Arrays.copyOf(genericParameterTypes, parameterCount)
+              : genericParameterTypes;
         }
 
         @Override
         ImmutableList<JavaCompatibilityParameter> getParameters() {
-          return FluentIterable.from(constructor.getParameters())
+          Parameter[] parameters = constructor.getParameters();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          if (parameters.length > parameterCount) {
+            parameters = Arrays.copyOf(parameters, parameterCount);
+          }
+          return FluentIterable.from(parameters)
               .transform(JavaCompatibilityParameter::create)
               .toList();
         }

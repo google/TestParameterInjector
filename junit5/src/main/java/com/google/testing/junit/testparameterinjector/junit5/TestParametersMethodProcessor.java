@@ -30,8 +30,8 @@ import com.google.common.collect.Maps;
 import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.google.testing.junit.testparameterinjector.junit5.TestInfo.TestInfoParameter;
-import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorUtils.JavaCompatibilityExecutable;
-import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorUtils.JavaCompatibilityParameter;
+import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
+import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityParameter;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameters.RepeatedTestParameters;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameters.TestParametersValues;
 import com.google.testing.junit.testparameterinjector.junit5.TestParametersValuesProvider.Context;
@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
 /** {@code TestMethodProcessor} implementation for supporting {@link TestParameters}. */
+@SuppressWarnings("KotlinInternal")
 final class TestParametersMethodProcessor implements TestMethodProcessor {
 
   private final Cache<Object, ImmutableList<TestParametersValues>>
@@ -95,7 +96,7 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
   public List<TestInfo> calculateTestInfos(TestInfo originalTest) {
     JavaCompatibilityExecutable constructorExecutable =
         JavaCompatibilityExecutable.create(
-            TestParameterInjectorUtils.getOnlyConstructor(originalTest.getTestClass()));
+            TestParameterInjectorInternalUtils.getOnlyConstructor(originalTest.getTestClass()));
     JavaCompatibilityExecutable testMethodExecutable =
         JavaCompatibilityExecutable.create(originalTest.getMethod());
 
@@ -191,11 +192,17 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
 
       ImmutableList<JavaCompatibilityParameter> parameters =
           getParametersWithKotlinFallback(executable);
-      return Optional.of(
+      List<Object> parameterValues =
           FluentIterable.from(parameters)
               .transform(
                   parameter -> parametersValues.parametersMap().get(parameter.maybeGetName().get()))
-              .copyInto(new ArrayList<>(parameters.size())));
+              .copyInto(new ArrayList<>(parameters.size()));
+      if (TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())) {
+        parameterValues =
+            KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
+                executable, parameterValues);
+      }
+      return Optional.of(parameterValues);
     } else {
       return Optional.absent();
     }
@@ -318,7 +325,7 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
             valuesProvider.getSimpleName());
       }
       for (TestParametersValues testParametersValue : testParametersValues) {
-        validateThatValuesMatchParameters(testParametersValue, parameters);
+        validateThatValuesMatchParameters(testParametersValue, parameters, executable);
       }
       return ImmutableList.copyOf(testParametersValues);
     } catch (NoSuchMethodException e) {
@@ -392,7 +399,9 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
   }
 
   private static void validateThatValuesMatchParameters(
-      TestParametersValues testParametersValues, List<JavaCompatibilityParameter> parameters) {
+      TestParametersValues testParametersValues,
+      List<JavaCompatibilityParameter> parameters,
+      JavaCompatibilityExecutable executable) {
     ImmutableMap<String, JavaCompatibilityParameter> parametersByName =
         Maps.uniqueIndex(parameters, p -> p.maybeGetName().get());
 
@@ -403,22 +412,34 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
         parametersByName.keySet(),
         testParametersValues);
 
-    testParametersValues
-        .parametersMap()
-        .forEach((paramName, paramValue) -> {
-          Class<?> expectedClass = Primitives.wrap(parametersByName.get(paramName).getType());
-          if (paramValue != null) {
-            checkState(
-                expectedClass.isInstance(paramValue),
-                "Cannot map value '%s' (class = %s) to parameter %s (class = %s) (for"
-                    + " TestParametersValues %s)",
-                paramValue,
-                paramValue.getClass(),
-                paramName,
-                expectedClass,
-                testParametersValues);
-          }
-        });
+    List<Object> parameterValues =
+        FluentIterable.from(parameters)
+            .transform(p -> testParametersValues.parametersMap().get(p.maybeGetName().get()))
+            .copyInto(new ArrayList<>(parameters.size()));
+    List<Object> adaptedValues =
+        TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())
+            ? KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
+                executable, parameterValues)
+            : parameterValues;
+
+    for (int i = 0; i < parameters.size(); i++) {
+      JavaCompatibilityParameter parameter = parameters.get(i);
+      String paramName = parameter.maybeGetName().get();
+      Object originalValue = parameterValues.get(i);
+      Object adaptedValue = adaptedValues.get(i);
+      Class<?> expectedClass = Primitives.wrap(parameter.getType());
+      if (adaptedValue != null) {
+        checkState(
+            expectedClass.isInstance(adaptedValue),
+            "Cannot map value '%s' (class = %s) to parameter %s (class = %s) (for"
+                + " TestParametersValues %s)",
+            originalValue,
+            originalValue.getClass(),
+            paramName,
+            expectedClass,
+            testParametersValues);
+      }
+    }
   }
 
   private static TestParametersValues toParameterValues(
@@ -469,11 +490,10 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
         || executable.isAnnotationPresent(RepeatedTestParameters.class);
   }
 
-  @SuppressWarnings("KotlinInternal")
   private static ImmutableList<JavaCompatibilityParameter> getParametersWithKotlinFallback(
       JavaCompatibilityExecutable executable) {
     return executable.getParametersWithFallback(
-        TestParameterInjectorUtils.isKotlinClass(executable.getDeclaringClass())
+        TestParameterInjectorInternalUtils.isKotlinClass(executable.getDeclaringClass())
             ? KotlinHooksForTestParameterInjectorImpl.INSTANCE.getParameterNames(executable)
             : Optional.absent());
   }

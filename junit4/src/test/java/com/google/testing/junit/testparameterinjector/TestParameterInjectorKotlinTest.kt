@@ -19,9 +19,12 @@ import com.google.common.collect.ImmutableMap
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.TruthJUnit.assume
 import com.google.testing.junit.testparameterinjector.SharedTestUtilitiesJUnit4.SuccessfulTestCaseBase
+import com.google.testing.junit.testparameterinjector.TestParameters.TestParametersValues
 import java.util.Arrays
 import kotlin.annotation.AnnotationRetention.RUNTIME
 import kotlin.annotation.AnnotationTarget.CLASS
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -155,6 +158,257 @@ class TestParameterInjectorKotlinTest {
     private class DoubleValueClassProvider : TestParameterValuesProvider() {
       override fun provideValues(context: Context): List<DoubleValueClass> {
         return ImmutableList.of(DoubleValueClass(1.0), DoubleValueClass(2.5))
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithDuration : SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = DurationProvider::class)
+    private var duration: Duration = Duration.ZERO
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(duration)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[1s]", "1s")
+        .put("test[2s]", "2s")
+        .buildOrThrow()
+    }
+
+    private class DurationProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<Duration> {
+        return listOf(1.seconds, 2.seconds)
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithNullableStringValueClass : SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = NullableStringValueClassProvider::class)
+    var text: StringValueClass? = null
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(text?.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[StringValueClass(onlyValue=a)]", "a")
+        .put("test[text=null]", "null")
+        .buildOrThrow()
+    }
+
+    private class NullableStringValueClassProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<StringValueClass?> {
+        return listOf(StringValueClass("a"), null)
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithValueClassWrappingNullable : SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = NullableStringValueClassProvider::class)
+    var text: NullableStringValueClass = NullableStringValueClass(null)
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(text.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[NullableStringValueClass(onlyValue=a)]", "a")
+        .put("test[NullableStringValueClass(onlyValue=null)]", "null")
+        .buildOrThrow()
+    }
+
+    private class NullableStringValueClassProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<NullableStringValueClass> {
+        return listOf(NullableStringValueClass("a"), NullableStringValueClass(null))
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithNullableValueClassWrappingNullable :
+    SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = NullableStringValueClassProvider::class)
+    var text: NullableStringValueClass? = null
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(
+        if (text == null) "null-wrapper" else "wrapped(${text!!.onlyValue})"
+      )
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[NullableStringValueClass(onlyValue=a)]", "wrapped(a)")
+        .put("test[NullableStringValueClass(onlyValue=null)]", "wrapped(null)")
+        .put("test[text=null]", "null-wrapper")
+        .buildOrThrow()
+    }
+
+    private class NullableStringValueClassProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<NullableStringValueClass?> {
+        return listOf(NullableStringValueClass("a"), NullableStringValueClass(null), null)
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithStringParsedValueClass : SuccessfulTestCaseBase() {
+    @TestParameter("a", "b") private var text: StringValueClass = StringValueClass("")
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(text.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[a]", "a")
+        .put("test[b]", "b")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithNestedValueClass : SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = NestedIntValueClassProvider::class)
+    var nested: NestedIntValueClass = NestedIntValueClass(IntValueClass(0))
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(nested.inner.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[NestedIntValueClass(inner=IntValueClass(onlyValue=1))]", "1")
+        .put("test[NestedIntValueClass(inner=IntValueClass(onlyValue=2))]", "2")
+        .buildOrThrow()
+    }
+
+    private class NestedIntValueClassProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<NestedIntValueClass> {
+        return listOf(NestedIntValueClass(IntValueClass(1)), NestedIntValueClass(IntValueClass(2)))
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithResult : SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = ResultProvider::class)
+    var result: Result<String> = Result.success("")
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(result.getOrNull() ?: result.exceptionOrNull()?.message)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[ok]", "hello")
+        .put("test[err]", "boom")
+        .buildOrThrow()
+    }
+
+    private class ResultProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<TestParameterValue> {
+        return listOf(
+          value(Result.success("hello")).withName("ok"),
+          value(Result.failure<String>(IllegalStateException("boom"))).withName("err"),
+        )
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithValueClassAsInterface : SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = InterfaceValueClassProvider::class)
+    var asInterface: TestInterface = InterfaceImpl("")
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(asInterface::class.simpleName, asInterface.describe())
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put(
+          "test[InterfaceValueClass(inner=InterfaceImpl(y))]",
+          "InterfaceValueClass:wrapped(impl(y))",
+        )
+        .buildOrThrow()
+    }
+
+    private class InterfaceValueClassProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<TestInterface> {
+        return listOf(InterfaceValueClass(InterfaceImpl("y")))
+      }
+    }
+  }
+
+  internal abstract class BaseWithValueClassField : SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = DurationProvider::class)
+    private var baseDuration: Duration = Duration.ZERO
+
+    protected fun baseDuration(): Duration = baseDuration
+
+    private class DurationProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<Duration> {
+        return listOf(1.seconds, 2.seconds)
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithInheritedValueClass : BaseWithValueClassField() {
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(baseDuration())
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[1s]", "1s")
+        .put("test[2s]", "2s")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_Field_WithMultipleProperties : SuccessfulTestCaseBase() {
+    val computedProperty: String
+      get() = "computed"
+
+    @TestParameter(valuesProvider = DurationProvider::class)
+    private var duration: Duration = Duration.ZERO
+
+    private val label: String = "ignored"
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(computedProperty, duration, label)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[1s]", "computed:1s:ignored")
+        .put("test[2s]", "computed:2s:ignored")
+        .buildOrThrow()
+    }
+
+    private class DurationProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<Duration> {
+        return listOf(1.seconds, 2.seconds)
       }
     }
   }
@@ -329,6 +583,35 @@ class TestParameterInjectorKotlinTest {
   }
 
   @RunAsTest
+  internal class TestParameter_WithDefaultValues_DependingOnValueClassField :
+    SuccessfulTestCaseBase() {
+    @TestParameter(valuesProvider = DurationProvider::class)
+    private var start: Duration = Duration.ZERO
+
+    @Test
+    fun test(
+      @TestParameter end: Duration = KotlinTestParameters.testValues(start, start + 1.seconds)
+    ) {
+      storeTestParametersForThisTest(start, end)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test-LRDsOJo[1s,1s]", "1s:1s")
+        .put("test-LRDsOJo[1s,2s]", "1s:2s")
+        .put("test-LRDsOJo[2s,2s]", "2s:2s")
+        .put("test-LRDsOJo[2s,3s]", "2s:3s")
+        .buildOrThrow()
+    }
+
+    private class DurationProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<Duration> {
+        return listOf(1.seconds, 2.seconds)
+      }
+    }
+  }
+
+  @RunAsTest
   internal class TestParameter_WithDefaultValues_DependingOnConstructorParam(
     @TestParameter("1", "2") private val start: Int
   ) : SuccessfulTestCaseBase() {
@@ -345,6 +628,410 @@ class TestParameterInjectorKotlinTest {
         .put("test[start=1,end=3]", "1:3")
         .put("test[start=2,end=2]", "2:2")
         .put("test[start=2,end=3]", "2:3")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_PrimaryConstructorParam_WithValueClass(
+    @TestParameter("a", "b") private val param: StringValueClass
+  ) : SuccessfulTestCaseBase() {
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(param.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[a]", "a")
+        .put("test[b]", "b")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_PrimaryConstructorParam_WithValueClass_AndPrivateConstructor(
+    @TestParameter("a", "b") private val param: StringValueClass
+  ) : SuccessfulTestCaseBase() {
+    @Suppress("unused") private constructor() : this(StringValueClass("unused"))
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(param.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[a]", "a")
+        .put("test[b]", "b")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_MethodParam_WithDuration_ValuesProvider : SuccessfulTestCaseBase() {
+    @Test
+    fun testDuration(@TestParameter(valuesProvider = DurationProvider::class) duration: Duration) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testDuration-LRDsOJo[1s]", "1s")
+        .put("testDuration-LRDsOJo[2s]", "2s")
+        .buildOrThrow()
+    }
+
+    private class DurationProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<Duration> {
+        return listOf(1.seconds, 2.seconds)
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_WithDefaultValues_OnMethod_WithKotlinStdlibValueClasses :
+    SuccessfulTestCaseBase() {
+
+    @Test
+    fun testDuration(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds, 2.seconds)
+    ) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    @Test
+    fun testUInt(
+      @TestParameter count: UInt = KotlinTestParameters.testValuesIn(listOf(0u, UInt.MAX_VALUE))
+    ) {
+      storeTestParametersForThisTest(count)
+    }
+
+    @Test
+    fun testNamedDuration(
+      @TestParameter
+      duration: Duration =
+        KotlinTestParameters.namedTestValues("short" to 1.seconds, "long" to 10.seconds)
+    ) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testDuration-LRDsOJo[1s]", "1s")
+        .put("testDuration-LRDsOJo[2s]", "2s")
+        .put("testUInt-WZ4Q5Ns[0]", "0")
+        .put("testUInt-WZ4Q5Ns[4294967295]", "4294967295")
+        .put("testNamedDuration-LRDsOJo[short]", "1s")
+        .put("testNamedDuration-LRDsOJo[long]", "10s")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_WithDefaultValues_OnMethod_WithCustomValueClasses :
+    SuccessfulTestCaseBase() {
+
+    @Test
+    fun testReferenceBacked(
+      @TestParameter
+      param: StringValueClass =
+        KotlinTestParameters.testValues(StringValueClass("a"), StringValueClass("b")),
+      @TestParameter
+      color: ColorValueClass = KotlinTestParameters.testValues(ColorValueClass(Color.RED)),
+    ) {
+      storeTestParametersForThisTest(param.onlyValue, color.onlyValue)
+    }
+
+    @Test
+    fun testNamedDoubleValueClass(
+      @TestParameter
+      height: DoubleValueClass =
+        KotlinTestParameters.namedTestValuesIn(
+          mapOf("low" to DoubleValueClass(1.0), "high" to DoubleValueClass(5.5))
+        )
+    ) {
+      storeTestParametersForThisTest(height.onlyValue)
+    }
+
+    @Test
+    fun testNestedValueClass(
+      @TestParameter
+      nested: NestedIntValueClass =
+        KotlinTestParameters.testValues(
+          NestedIntValueClass(IntValueClass(1)),
+          NestedIntValueClass(IntValueClass(2)),
+        )
+    ) {
+      storeTestParametersForThisTest(nested.inner.onlyValue)
+    }
+
+    @Test
+    fun testPrivatePropertyValueClass(
+      @TestParameter
+      secret: PrivatePropertyIntValueClass =
+        KotlinTestParameters.testValues(
+          PrivatePropertyIntValueClass(7),
+          PrivatePropertyIntValueClass(8),
+        )
+    ) {
+      storeTestParametersForThisTest(secret.expose())
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put(
+          "testReferenceBacked-12DEdok[StringValueClass(onlyValue=a),ColorValueClass(onlyValue=RED)]",
+          "a:RED",
+        )
+        .put(
+          "testReferenceBacked-12DEdok[StringValueClass(onlyValue=b),ColorValueClass(onlyValue=RED)]",
+          "b:RED",
+        )
+        .put("testNamedDoubleValueClass-wsPAkKI[low]", "1.0")
+        .put("testNamedDoubleValueClass-wsPAkKI[high]", "5.5")
+        .put(
+          "testNestedValueClass-ZU7amGc[NestedIntValueClass(inner=IntValueClass(onlyValue=1))]",
+          "1",
+        )
+        .put(
+          "testNestedValueClass-ZU7amGc[NestedIntValueClass(inner=IntValueClass(onlyValue=2))]",
+          "2",
+        )
+        .put(
+          "testPrivatePropertyValueClass-fL8sP5M[PrivatePropertyIntValueClass(onlyValue=7)]",
+          "7",
+        )
+        .put(
+          "testPrivatePropertyValueClass-fL8sP5M[PrivatePropertyIntValueClass(onlyValue=8)]",
+          "8",
+        )
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_WithDefaultValues_OnMethod_WithNullableValueClasses :
+    SuccessfulTestCaseBase() {
+
+    @Test
+    fun testNullableValueClasses(
+      @TestParameter duration: Duration? = KotlinTestParameters.testValues(1.seconds, null),
+      @TestParameter
+      text: StringValueClass? = KotlinTestParameters.testValues(StringValueClass("a"), null),
+    ) {
+      storeTestParametersForThisTest(duration, text?.onlyValue)
+    }
+
+    @Test
+    fun testValueClassWrappingNullable(
+      @TestParameter
+      nonNullParam: NullableStringValueClass =
+        KotlinTestParameters.testValues(
+          NullableStringValueClass("a"),
+          NullableStringValueClass(null),
+        ),
+      @TestParameter
+      nullableParam: NullableStringValueClass? =
+        KotlinTestParameters.testValues(
+          NullableStringValueClass("b"),
+          NullableStringValueClass(null),
+          null,
+        ),
+    ) {
+      storeTestParametersForThisTest(
+        nonNullParam.onlyValue,
+        if (nullableParam == null) "null-wrapper" else "wrapped(${nullableParam.onlyValue})",
+      )
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testNullableValueClasses-Iq66gd4[1s,StringValueClass(onlyValue=a)]", "1s:a")
+        .put("testNullableValueClasses-Iq66gd4[1s,text=null]", "1s:null")
+        .put(
+          "testNullableValueClasses-Iq66gd4[duration=null,StringValueClass(onlyValue=a)]",
+          "null:a",
+        )
+        .put("testNullableValueClasses-Iq66gd4[duration=null,text=null]", "null:null")
+        .put(
+          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=a),NullableStringValueClass(onlyValue=b)]",
+          "a:wrapped(b)",
+        )
+        .put(
+          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=a),NullableStringValueClass(onlyValue=null)]",
+          "a:wrapped(null)",
+        )
+        .put(
+          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=a),nullableParam=null]",
+          "a:null-wrapper",
+        )
+        .put(
+          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=null),NullableStringValueClass(onlyValue=b)]",
+          "null:wrapped(b)",
+        )
+        .put(
+          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=null),NullableStringValueClass(onlyValue=null)]",
+          "null:wrapped(null)",
+        )
+        .put(
+          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=null),nullableParam=null]",
+          "null:null-wrapper",
+        )
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_WithDefaultValues_OnMethod_WithGenericValueClasses :
+    SuccessfulTestCaseBase() {
+
+    @Test
+    fun testGenericValueClass(
+      @TestParameter
+      result: Result<String> =
+        KotlinTestParameters.namedTestValues(
+          "ok" to Result.success("hello"),
+          "err" to Result.failure(IllegalStateException("boom")),
+        ),
+      @TestParameter
+      box: GenericValueClass<Duration> =
+        KotlinTestParameters.testValues(GenericValueClass(1.seconds)),
+    ) {
+      storeTestParametersForThisTest(
+        result.getOrNull() ?: result.exceptionOrNull()?.message,
+        box.value,
+      )
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testGenericValueClass-vq5eRQ0[ok,GenericValueClass(value=1s)]", "hello:1s")
+        .put("testGenericValueClass-vq5eRQ0[err,GenericValueClass(value=1s)]", "boom:1s")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_WithDefaultValues_OnMethod_WithInterfaceValueClass :
+    SuccessfulTestCaseBase() {
+
+    @Test
+    fun testValueClassImplementingInterface(
+      @TestParameter
+      wrapped: InterfaceValueClass =
+        KotlinTestParameters.testValues(InterfaceValueClass(InterfaceImpl("x"))),
+      @TestParameter
+      asInterface: TestInterface =
+        KotlinTestParameters.testValues(InterfaceValueClass(InterfaceImpl("y"))),
+      @TestParameter asAny: Any = KotlinTestParameters.testValues(1.seconds, "str"),
+    ) {
+      storeTestParametersForThisTest(
+        wrapped.inner::class.simpleName,
+        wrapped.describe(),
+        asInterface::class.simpleName,
+        asInterface.describe(),
+        asAny::class.simpleName,
+        asAny,
+      )
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put(
+          "testValueClassImplementingInterface-nN-gqPQ[InterfaceValueClass(inner=InterfaceImpl(x)),InterfaceValueClass(inner=InterfaceImpl(y)),1s]",
+          "InterfaceImpl:wrapped(impl(x)):InterfaceValueClass:wrapped(impl(y)):Duration:1s",
+        )
+        .put(
+          "testValueClassImplementingInterface-nN-gqPQ[InterfaceValueClass(inner=InterfaceImpl(x)),InterfaceValueClass(inner=InterfaceImpl(y)),str]",
+          "InterfaceImpl:wrapped(impl(x)):InterfaceValueClass:wrapped(impl(y)):String:str",
+        )
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_WithDefaultValues_OnMethod_WithValueClasses_DependentAndMixed :
+    SuccessfulTestCaseBase() {
+
+    @Test
+    fun testDependingOnEarlierValueClassParam(
+      @TestParameter start: Duration = KotlinTestParameters.testValues(1.seconds, 2.seconds),
+      @TestParameter end: Duration = KotlinTestParameters.testValues(start, start + 1.seconds),
+    ) {
+      storeTestParametersForThisTest(start, end)
+    }
+
+    @Test
+    fun testDependingOnStringParsedValueClassParam(
+      @TestParameter("a", "b") prefix: StringValueClass,
+      @TestParameter
+      suffix: String =
+        KotlinTestParameters.testValues("${prefix.onlyValue}_1", "${prefix.onlyValue}_2"),
+    ) {
+      storeTestParametersForThisTest(prefix.onlyValue, suffix)
+    }
+
+    @Test
+    fun testDependingOnNullableUnboxedValueClassParam(
+      @TestParameter
+      prefix: StringValueClass? = KotlinTestParameters.testValues(StringValueClass("a"), null),
+      @TestParameter
+      suffix: String =
+        KotlinTestParameters.testValues(if (prefix == null) "was_null" else "${prefix.onlyValue}_1"),
+    ) {
+      storeTestParametersForThisTest(prefix?.onlyValue, suffix)
+    }
+
+    @Test
+    fun testDependingOnStringParsedNullableWrapperValueClassParam(
+      @TestParameter("null", "a") prefix: NullableStringValueClass,
+      @TestParameter
+      suffix: String =
+        KotlinTestParameters.testValues(
+          if (prefix.onlyValue == null) "wrapped_null" else "${prefix.onlyValue}_1"
+        ),
+    ) {
+      storeTestParametersForThisTest(prefix.onlyValue, suffix)
+    }
+
+    @Test
+    fun testDefaultBeforeImplicitValueClassParam(
+      @TestParameter width: Int = KotlinTestParameters.testValues(1, 2),
+      // This parameter has no default value, but it comes after one that has:
+      @TestParameter enabled: BooleanValueClass,
+    ) {
+      storeTestParametersForThisTest(width, enabled.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testDependingOnEarlierValueClassParam-QTBD994[1s,1s]", "1s:1s")
+        .put("testDependingOnEarlierValueClassParam-QTBD994[1s,2s]", "1s:2s")
+        .put("testDependingOnEarlierValueClassParam-QTBD994[2s,2s]", "2s:2s")
+        .put("testDependingOnEarlierValueClassParam-QTBD994[2s,3s]", "2s:3s")
+        .put("testDefaultBeforeImplicitValueClassParam-Q17sYTA[width=1,enabled=false]", "1:false")
+        .put("testDefaultBeforeImplicitValueClassParam-Q17sYTA[width=1,enabled=true]", "1:true")
+        .put("testDefaultBeforeImplicitValueClassParam-Q17sYTA[width=2,enabled=false]", "2:false")
+        .put("testDefaultBeforeImplicitValueClassParam-Q17sYTA[width=2,enabled=true]", "2:true")
+        .put("testDependingOnStringParsedValueClassParam--X25c9I[a,a_1]", "a:a_1")
+        .put("testDependingOnStringParsedValueClassParam--X25c9I[a,a_2]", "a:a_2")
+        .put("testDependingOnStringParsedValueClassParam--X25c9I[b,b_1]", "b:b_1")
+        .put("testDependingOnStringParsedValueClassParam--X25c9I[b,b_2]", "b:b_2")
+        .put(
+          "testDependingOnNullableUnboxedValueClassParam-SqYmJp0[StringValueClass(onlyValue=a),a_1]",
+          "a:a_1",
+        )
+        .put(
+          "testDependingOnNullableUnboxedValueClassParam-SqYmJp0[prefix=null,was_null]",
+          "null:was_null",
+        )
+        .put(
+          "testDependingOnStringParsedNullableWrapperValueClassParam-TI4poPo[prefix=null,wrapped_null]",
+          "null:wrapped_null",
+        )
+        .put("testDependingOnStringParsedNullableWrapperValueClassParam-TI4poPo[a,a_1]", "a:a_1")
         .buildOrThrow()
     }
   }
@@ -384,6 +1071,54 @@ class TestParameterInjectorKotlinTest {
   }
 
   @RunAsTest
+  internal class TestParameters_MethodParam_WithValueClasses_ValuesProvider :
+    SuccessfulTestCaseBase() {
+    @TestParameters(valuesProvider = ValueClassesProvider::class)
+    @Test
+    fun test(
+      duration: Duration,
+      text: StringValueClass,
+      nullableText: NullableStringValueClass,
+      result: Result<String>,
+    ) {
+      storeTestParametersForThisTest(
+        duration,
+        text.onlyValue,
+        nullableText.onlyValue,
+        result.getOrNull() ?: result.exceptionOrNull()?.message,
+      )
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test-H9xcsRo[ok]", "1s:a:c:hello")
+        .put("test-H9xcsRo[err]", "2s:b:null:boom")
+        .buildOrThrow()
+    }
+
+    private class ValueClassesProvider : TestParametersValuesProvider() {
+      override fun provideValues(context: Context): List<TestParametersValues> {
+        return listOf(
+          TestParametersValues.builder()
+            .name("ok")
+            .addParameter("duration", 1.seconds)
+            .addParameter("text", StringValueClass("a"))
+            .addParameter("nullableText", NullableStringValueClass("c"))
+            .addParameter("result", Result.success("hello"))
+            .build(),
+          TestParametersValues.builder()
+            .name("err")
+            .addParameter("duration", 2.seconds)
+            .addParameter("text", StringValueClass("b"))
+            .addParameter("nullableText", NullableStringValueClass(null))
+            .addParameter("result", Result.failure<String>(IllegalStateException("boom")))
+            .build(),
+        )
+      }
+    }
+  }
+
+  @RunAsTest
   internal class TestParameters_ConstructorParam : SuccessfulTestCaseBase {
     val width: Int
 
@@ -403,6 +1138,74 @@ class TestParameterInjectorKotlinTest {
         .put("test[{width: 1}]", "1")
         .put("test[{width: 2}]", "2")
         .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameters_ConstructorParam_WithValueClass : SuccessfulTestCaseBase {
+    val height: DoubleValueClass
+
+    @TestParameters("{height: 8}")
+    @TestParameters("{height: 2.5}")
+    constructor(height: DoubleValueClass) {
+      this.height = height
+    }
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(height.onlyValue)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[{height: 8}]", "8.0")
+        .put("test[{height: 2.5}]", "2.5")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameters_ConstructorParam_WithValueClasses_ValuesProvider
+  @TestParameters(valuesProvider = ValueClassesProvider::class)
+  constructor(
+    private val duration: Duration,
+    private val text: StringValueClass,
+    private val result: Result<String>,
+  ) : SuccessfulTestCaseBase() {
+
+    @Test
+    fun test() {
+      storeTestParametersForThisTest(
+        duration,
+        text.onlyValue,
+        result.getOrNull() ?: result.exceptionOrNull()?.message,
+      )
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[ok]", "1s:a:hello")
+        .put("test[err]", "2s:b:boom")
+        .buildOrThrow()
+    }
+
+    private class ValueClassesProvider : TestParametersValuesProvider() {
+      override fun provideValues(context: Context): List<TestParametersValues> {
+        return listOf(
+          TestParametersValues.builder()
+            .name("ok")
+            .addParameter("duration", 1.seconds)
+            .addParameter("text", StringValueClass("a"))
+            .addParameter("result", Result.success("hello"))
+            .build(),
+          TestParametersValues.builder()
+            .name("err")
+            .addParameter("duration", 2.seconds)
+            .addParameter("text", StringValueClass("b"))
+            .addParameter("result", Result.failure<String>(IllegalStateException("boom")))
+            .build(),
+        )
+      }
     }
   }
 
@@ -435,6 +1238,66 @@ class TestParameterInjectorKotlinTest {
   )
   internal class TestParameter_WithDefaultValues_NotViaTestValues {
     @Test fun test(@TestParameter height: Int = 12) {}
+  }
+
+  @RunAsTest(
+    failsWithMessage =
+      "Cannot map value 'DoubleValueClass(onlyValue=1.0)'" +
+        " (class = class com.google.testing.junit.testparameterinjector." +
+        "TestParameterInjectorKotlinTest\$DoubleValueClass) to parameter duration" +
+        " (class = class java.lang.Long)"
+  )
+  internal class TestParameters_MethodParam_WithMismatchedValueClass_ValuesProvider {
+    @TestParameters(valuesProvider = WrongValueClassProvider::class)
+    @Test
+    fun test(@Suppress("UNUSED_PARAMETER") duration: Duration) {}
+
+    private class WrongValueClassProvider : TestParametersValuesProvider() {
+      override fun provideValues(context: Context): List<TestParametersValues> {
+        return listOf(
+          TestParametersValues.builder()
+            .name("wrong")
+            .addParameter("duration", DoubleValueClass(1.0))
+            .build()
+        )
+      }
+    }
+  }
+
+  @RunAsTest(
+    failsWithMessage =
+      "Found 1 issues while initializing the test runner:\n\n" +
+        "  - java.lang.IllegalStateException: ErrorProtectedConstructor_WithValueClass:" +
+        " Expected exactly one constructor, but got []"
+  )
+  internal class ErrorProtectedConstructor_WithValueClass
+  protected constructor(@TestParameter("a", "b") private val param: StringValueClass) {
+    @Test fun test() {}
+  }
+
+  @RunAsTest(failsWithMessage = "java.lang.IllegalArgumentException")
+  internal class TestParameter_Field_WithMismatchedValueClass {
+    @TestParameter(valuesProvider = WrongValueClassProvider::class)
+    var duration: Duration = Duration.ZERO
+
+    @Test fun test() {}
+
+    private class WrongValueClassProvider : TestParameterValuesProvider() {
+      override fun provideValues(context: Context): List<Any> {
+        return listOf(LongValueClass(1L))
+      }
+    }
+  }
+
+  @RunAsTest(
+    failsWithMessage =
+      "Found 1 issues while initializing the test runner:\n\n" +
+        "  - java.lang.IllegalStateException: ErrorPrivateConstructor_WithDefaultValue:" +
+        " Expected exactly one constructor, but got []"
+  )
+  internal class ErrorPrivateConstructor_WithDefaultValue
+  private constructor(private val duration: Duration = 1.seconds) {
+    @Test fun test() {}
   }
 
   // ********** Test infrastructure ********** //
@@ -495,6 +1358,38 @@ class TestParameterInjectorKotlinTest {
   @JvmInline value class StringValueClass(val onlyValue: String)
 
   @JvmInline value class DoubleValueClass(val onlyValue: Double)
+
+  @JvmInline value class BooleanValueClass(val onlyValue: Boolean)
+
+  @JvmInline value class IntValueClass(val onlyValue: Int)
+
+  @JvmInline value class LongValueClass(val onlyValue: Long)
+
+  @JvmInline value class NestedIntValueClass(val inner: IntValueClass)
+
+  @JvmInline value class NullableStringValueClass(val onlyValue: String?)
+
+  @JvmInline value class GenericValueClass<T>(val value: T)
+
+  @JvmInline
+  internal value class PrivatePropertyIntValueClass(private val onlyValue: Int) {
+    fun expose(): Int = onlyValue
+  }
+
+  interface TestInterface {
+    fun describe(): String
+  }
+
+  class InterfaceImpl(private val label: String) : TestInterface {
+    override fun describe(): String = "impl($label)"
+
+    override fun toString(): String = "InterfaceImpl($label)"
+  }
+
+  @JvmInline
+  value class InterfaceValueClass(val inner: TestInterface) : TestInterface {
+    override fun describe(): String = "wrapped(${inner.describe()})"
+  }
 
   data class PointDataClass(val x: Double, val y: Double)
 }

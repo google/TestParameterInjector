@@ -22,8 +22,8 @@ import com.google.common.base.Joiner;
 import com.google.common.collect.FluentIterable;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Ordering;
-import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorUtils.JavaCompatibilityExecutable;
-import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorUtils.JavaCompatibilityParameter;
+import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
+import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityParameter;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Parameter;
@@ -59,7 +59,7 @@ final class GenericParameterContext {
           try {
             return ImmutableList.copyOf(field.getAnnotationsByType(annotationType));
           } catch (NoSuchMethodError ignored) {
-            return TestParameterInjectorUtils.filterSingleAndRepeatedAnnotations(
+            return TestParameterInjectorSharedUtils.filterSingleAndRepeatedAnnotations(
                 field.getAnnotations(), annotationType);
           }
         },

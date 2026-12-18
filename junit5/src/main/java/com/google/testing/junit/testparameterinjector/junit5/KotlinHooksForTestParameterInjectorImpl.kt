@@ -16,13 +16,30 @@ package com.google.testing.junit.testparameterinjector.junit5
 
 import com.google.common.base.Function
 import com.google.common.base.Optional
+import com.google.common.cache.Cache
+import com.google.common.cache.CacheBuilder
+import com.google.common.cache.CacheLoader
+import com.google.common.cache.LoadingCache
 import com.google.common.collect.ImmutableList
-import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorUtils.JavaCompatibilityExecutable
+import com.google.common.util.concurrent.ExecutionError
+import com.google.common.util.concurrent.UncheckedExecutionException
+import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable
+import java.lang.reflect.Constructor
+import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+import java.util.concurrent.ExecutionException
 import kotlin.jvm.kotlin
+import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
+import kotlin.reflect.KProperty
+import kotlin.reflect.KType
+import kotlin.reflect.KVisibility
+import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.jvm.javaConstructor
+import kotlin.reflect.jvm.javaField
 import kotlin.reflect.jvm.javaMethod
 
 /**
@@ -39,6 +56,77 @@ internal object KotlinHooksForTestParameterInjectorImpl :
   KotlinHooksForTestParameterInjector by KotlinHooksImpl
 
 private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
+
+  private val classConstructorsCache: Cache<Class<*>, Optional<ClassConstructors>> =
+    CacheBuilder.newBuilder().maximumSize(1000).build()
+
+  private val jvmCallAdapterCache: Cache<Any, JvmCallAdapter> =
+    CacheBuilder.newBuilder().maximumSize(1000).build()
+
+  private val fieldUnboxerCache: LoadingCache<Field, Optional<ValueClassUnboxer>> =
+    CacheBuilder.newBuilder()
+      .maximumSize(1000)
+      .build(
+        object : CacheLoader<Field, Optional<ValueClassUnboxer>>() {
+          override fun load(field: Field): Optional<ValueClassUnboxer> {
+            return try {
+              val property = fieldToProperty(field) ?: return Optional.absent()
+              Optional.fromNullable(createUnboxerIfNeeded(property.returnType, field.type))
+            } catch (e: LinkageError) {
+              // Rethrow NoClassDefFoundError and similar linkage errors. We don't want to swallow
+              // these.
+              throw e
+            } catch (_: Error) {
+              // For some Android classes, kotlin reflection fails because of a Kotlin-internal
+              // consistency check. This is a workaround to avoid breaking these tests.
+              Optional.absent()
+            }
+          }
+        }
+      )
+
+  override fun getConstructors(
+    clazz: Class<*>,
+    allowNonPublicConstructor: Boolean,
+  ): Optional<ImmutableList<Constructor<*>>> {
+    val maybeClassConstructors =
+      classConstructorsCache.get(clazz) { computeClassConstructors(clazz) }
+    if (!maybeClassConstructors.isPresent) {
+      return Optional.absent()
+    }
+    val classConstructors = maybeClassConstructors.get()
+    return if (classConstructors.publicConstructors.isNotEmpty() || !allowNonPublicConstructor) {
+      Optional.of(classConstructors.publicConstructors)
+    } else {
+      Optional.of(classConstructors.allConstructors)
+    }
+  }
+
+  private fun computeClassConstructors(clazz: Class<*>): Optional<ClassConstructors> {
+    return try {
+      val publicConstructors = ImmutableList.builder<Constructor<*>>()
+      val allConstructors = ImmutableList.builder<Constructor<*>>()
+      for (kotlinConstructor in clazz.kotlin.constructors) {
+        val javaConstructor = kotlinConstructor.javaConstructor ?: continue
+        allConstructors.add(javaConstructor)
+        if (
+          kotlinConstructor.visibility != KVisibility.PRIVATE &&
+            kotlinConstructor.visibility != KVisibility.PROTECTED &&
+            Modifier.isPublic(javaConstructor.modifiers)
+        ) {
+          publicConstructors.add(javaConstructor)
+        }
+      }
+      Optional.of(ClassConstructors(publicConstructors.build(), allConstructors.build()))
+    } catch (e: LinkageError) {
+      // Rethrow NoClassDefFoundError and similar linkage errors. We don't want to swallow these.
+      throw e
+    } catch (_: Error) {
+      // For some Android classes, kotlin reflection fails because of a Kotlin-internal
+      // consistency check. This is a workaround to avoid breaking these tests.
+      Optional.absent()
+    }
+  }
 
   override fun getParameterNames(
     executable: JavaCompatibilityExecutable
@@ -75,12 +163,16 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
     val function = executableToFunction(executable)
     val functionDescription = executable.humanReadableNameSummary
     val parameters = function.parameters.filter { it.kind == KParameter.Kind.VALUE }
+    val jvmParameterTypes = executable.parameterTypes
 
     // Sanity check
-    require(parameters.size == executable.parameterTypes.size) {
+    require(parameters.size == jvmParameterTypes.size) {
       ("$functionDescription: Number of parameters don't match: kotlinParameters=$parameters," +
-        " javaParameterTypes=${executable.parameterTypes.toList()}, function=$function")
+        " javaParameterTypes=${jvmParameterTypes.toList()}, function=$function")
     }
+
+    val jvmParameterTypeByParam: Map<KParameter, Class<*>> =
+      parameters.zip(jvmParameterTypes).toMap()
 
     for ((index, parameter) in parameters.withIndex()) {
       require(!parameter.isOptional || !getExplicitValuesByIndex.apply(index).isPresent) {
@@ -111,6 +203,7 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
             getValuesFromDefaultValue(
               testInstance,
               function,
+              jvmParameterTypeByParam,
               valuesOfRequiredParameters,
               combination,
               functionDescription,
@@ -131,13 +224,132 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
     )
   }
 
+  override fun adaptParametersForJvmCall(
+    executable: JavaCompatibilityExecutable,
+    parameterValues: List<Any?>,
+  ): List<Any?> {
+    val adapter = unwrapCacheExceptions {
+      jvmCallAdapterCache.get(executable.javaReflectVersion) { createJvmCallAdapter(executable) }
+    }
+    return adapter.adapt(parameterValues)
+  }
+
+  override fun adaptFieldValueForJvmSet(field: Field, value: Any?): Any? {
+    val unboxer = unwrapCacheExceptions { fieldUnboxerCache.get(field) }.orNull() ?: return value
+    return unboxer.maybeUnbox(value)
+  }
+
+  private inline fun <T> unwrapCacheExceptions(block: () -> T): T {
+    return try {
+      block()
+    } catch (e: UncheckedExecutionException) {
+      throw e.cause ?: e
+    } catch (e: ExecutionError) {
+      throw e.cause ?: e
+    } catch (e: ExecutionException) {
+      throw RuntimeException(e.cause ?: e)
+    }
+  }
+
+  private fun createJvmCallAdapter(executable: JavaCompatibilityExecutable): JvmCallAdapter {
+    val javaExecutable = executable.javaReflectVersion
+    // Assumes callers do not pass Kotlin default-argument synthetic constructors (which also take
+    // a preceding int bitmask parameter), as TestParameterInjectorInternalUtils.getOnlyConstructor
+    // filters those out.
+    val appendNullDefaultConstructorMarker =
+      javaExecutable is Constructor<*> &&
+        TestParameterInjectorSharedUtils.hasTrailingKotlinDefaultConstructorMarker(javaExecutable)
+
+    val function =
+      try {
+        executableToFunction(executable)
+      } catch (_: GetJavaExecutableFailureException) {
+        // For some Android methods, kFunction.javaMethod fails because of a Kotlin-internal
+        // consistency check. This is a workaround to avoid breaking these tests.
+        return JvmCallAdapter(
+          unboxers = emptyList(),
+          appendNullDefaultConstructorMarker = appendNullDefaultConstructorMarker,
+        )
+      }
+
+    val parameters = function.parameters.filter { it.kind == KParameter.Kind.VALUE }
+    val jvmParameterTypes = executable.parameterTypes
+    if (parameters.size != jvmParameterTypes.size) {
+      return JvmCallAdapter(
+        unboxers = emptyList(),
+        appendNullDefaultConstructorMarker = appendNullDefaultConstructorMarker,
+      )
+    }
+
+    val unboxers = parameters.mapIndexed { index, parameter ->
+      createUnboxerIfNeeded(parameter.type, jvmParameterTypes[index])
+    }
+    return JvmCallAdapter(unboxers, appendNullDefaultConstructorMarker)
+  }
+
+  private fun createUnboxerIfNeeded(kotlinType: KType, jvmType: Class<*>): ValueClassUnboxer? {
+    val kClass = kotlinType.classifier as? KClass<*> ?: return null
+    if (jvmType == kClass.java || !kClass.isValue) {
+      return null
+    }
+    val unboxMethod = kClass.java.getDeclaredMethod("unbox-impl").apply { isAccessible = true }
+    return ValueClassUnboxer(kClass.java, unboxMethod)
+  }
+
+  private fun fieldToProperty(field: Field): KProperty<*>? {
+    val properties =
+      try {
+        field.declaringClass.kotlin.declaredMemberProperties
+      } catch (e: LinkageError) {
+        // Rethrow NoClassDefFoundError and similar linkage errors. We don't want to swallow these.
+        throw e
+      } catch (_: Error) {
+        // For some Android classes, kotlin reflection fails because of a Kotlin-internal
+        // consistency check. This is a workaround to avoid breaking these tests.
+        return null
+      }
+    for (property in properties) {
+      val javaField =
+        try {
+          property.javaField
+        } catch (e: LinkageError) {
+          throw e
+        } catch (_: Error) {
+          continue
+        }
+      if (javaField == field) {
+        return property
+      }
+    }
+    return null
+  }
+
+  private fun maybeBoxForKotlinCall(
+    parameter: KParameter,
+    jvmParameterType: Class<*>,
+    value: Any?,
+  ): Any? {
+    val kClass = parameter.type.classifier as? KClass<*> ?: return value
+    if (!kClass.isValue || jvmParameterType == kClass.java || kClass.java.isInstance(value)) {
+      return value
+    }
+    if (value == null && parameter.type.isMarkedNullable) {
+      return null
+    }
+    val boxMethod =
+      kClass.java.declaredMethods
+        .single { it.name == "box-impl" && it.parameterTypes.size == 1 }
+        .apply { isAccessible = true }
+    return boxMethod.invoke(null, value)
+  }
+
   private fun executableToFunction(executable: JavaCompatibilityExecutable): KFunction<*> {
     val kClass = executable.declaringClass.kotlin
 
     val candidates: Collection<*> =
       when (executable.javaReflectVersion) {
-        is java.lang.reflect.Method -> kClass.members
-        is java.lang.reflect.Constructor<*> -> kClass.constructors
+        is Method -> kClass.members
+        is Constructor<*> -> kClass.constructors
         else -> throw IllegalArgumentException("Unsupported executable type: $executable")
       }
     val matches = mutableListOf<KFunction<*>>()
@@ -148,14 +360,14 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
         try {
           // Using if statements instead of when because Kotlin's compiler can optimize the Method
           // and Constructor types into an Executable, which fails on older Android SDKs.
-          if (executable.javaReflectVersion is java.lang.reflect.Method) {
+          if (executable.javaReflectVersion is Method) {
             candidateJavaExecutable = candidate.javaMethod
-          } else if (executable.javaReflectVersion is java.lang.reflect.Constructor<*>) {
+          } else if (executable.javaReflectVersion is Constructor<*>) {
             candidateJavaExecutable = candidate.javaConstructor
           } else {
             throw IllegalArgumentException("Unsupported executable type: $executable")
           }
-        } catch (e: java.lang.LinkageError) {
+        } catch (e: LinkageError) {
           // Rethrow NoClassDefFoundError and similar linkage errors. We don't want to
           // swallow these.
           throw e
@@ -192,6 +404,7 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
   private fun getValuesFromDefaultValue(
     testInstance: Any?,
     function: KFunction<*>,
+    jvmParameterTypeByParam: Map<KParameter, Class<*>>,
     valuesOfRequiredParameters: Map<KParameter, ImmutableList<TestParameterValue>>,
     resolvedValues: Map<KParameter, IndexedTestParameterValue>,
     functionDescription: String,
@@ -206,8 +419,20 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
               function.parameters.single { it.kind == KParameter.Kind.INSTANCE } to testInstance
             )
           } +
-            valuesOfRequiredParameters.mapValues { it.value[0].wrappedValue } +
-            resolvedValues.mapValues { it.value.value.wrappedValue }
+            valuesOfRequiredParameters.mapValues { (param, values) ->
+              maybeBoxForKotlinCall(
+                param,
+                jvmParameterTypeByParam.getValue(param),
+                values[0].wrappedValue,
+              )
+            } +
+            resolvedValues.mapValues { (param, value) ->
+              maybeBoxForKotlinCall(
+                param,
+                jvmParameterTypeByParam.getValue(param),
+                value.value.wrappedValue,
+              )
+            }
         )
       throw RuntimeException(
         "$functionDescription: Expected all default parameter values to" +
@@ -240,6 +465,48 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
         " value list. This is not allowed, because it would cause the test to be skipped."
     }
     return values
+  }
+
+  private class ClassConstructors(
+    val publicConstructors: ImmutableList<Constructor<*>>,
+    val allConstructors: ImmutableList<Constructor<*>>,
+  )
+
+  /**
+   * Unboxes Kotlin `@JvmInline value class` instances (not Java primitive wrappers) into their
+   * underlying JVM representation via the compiler-generated `unbox-impl()` method.
+   *
+   * For example, `KotlinTestParameters.testValues(1.seconds)` yields a boxed
+   * `kotlin.time.Duration`, whereas a Kotlin test method taking a non-null `Duration` compiles to a
+   * JVM method taking `long`. Calling `unbox-impl()` extracts that `long` before reflective
+   * invocation.
+   */
+  private class ValueClassUnboxer(
+    private val valueClass: Class<*>,
+    private val unboxMethod: Method,
+  ) {
+    fun maybeUnbox(value: Any?): Any? {
+      return if (valueClass.isInstance(value)) unboxMethod.invoke(value) else value
+    }
+  }
+
+  private class JvmCallAdapter(
+    private val unboxers: List<ValueClassUnboxer?>,
+    private val appendNullDefaultConstructorMarker: Boolean,
+  ) {
+    fun adapt(parameterValues: List<Any?>): List<Any?> {
+      val result =
+        ArrayList<Any?>(parameterValues.size + if (appendNullDefaultConstructorMarker) 1 else 0)
+      for (i in parameterValues.indices) {
+        val value = parameterValues[i]
+        val unboxer = if (i < unboxers.size) unboxers[i] else null
+        result.add(if (unboxer != null) unboxer.maybeUnbox(value) else value)
+      }
+      if (appendNullDefaultConstructorMarker) {
+        result.add(null)
+      }
+      return result
+    }
   }
 
   private class GetJavaExecutableFailureException : RuntimeException()
