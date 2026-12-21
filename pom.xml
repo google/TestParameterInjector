@@ -188,7 +188,7 @@
           </execution>
         </executions>
         <configuration>
-          <jvmTarget>17</jvmTarget>
+          <jvmTarget>1.8</jvmTarget>
           <args>
             <!--
               Opt in to upcoming Kotlin compiler change which is causing issues with
