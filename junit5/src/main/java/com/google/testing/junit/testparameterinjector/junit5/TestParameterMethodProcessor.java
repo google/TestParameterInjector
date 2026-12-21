@@ -40,6 +40,7 @@ import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.google.common.util.concurrent.UncheckedExecutionException;
 import com.google.testing.junit.testparameterinjector.junit5.TestInfo.TestInfoParameter;
+import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorInternalUtils.ExecutableAndTestClass;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityParameter;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameterValuesProvider.Context;
@@ -65,8 +66,8 @@ import javax.annotation.Nullable;
 @SuppressWarnings("KotlinInternal")
 class TestParameterMethodProcessor implements TestMethodProcessor {
 
-  private final Cache<Method, List<List<TestParameterValueHolder>>> parameterValuesCache =
-      CacheBuilder.newBuilder().maximumSize(1000).build();
+  private final Cache<ExecutableAndTestClass, List<List<TestParameterValueHolder>>>
+      parameterValuesCache = CacheBuilder.newBuilder().maximumSize(1000).build();
   private final LoadingCache<Class<?>, ImmutableList<Method>> methodsIncludingParentsSortedCache =
       CacheBuilder.newBuilder()
           .maximumSize(1000)
@@ -388,7 +389,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       Method method, Class<?> testClass) {
     try {
       return parameterValuesCache.get(
-          method,
+          ExecutableAndTestClass.create(method, testClass),
           () -> {
             JavaCompatibilityExecutable constructorExecutable =
                 JavaCompatibilityExecutable.create(

@@ -17,6 +17,7 @@ package com.google.testing.junit.testparameterinjector;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.Iterables.getOnlyElement;
 
+import com.google.auto.value.AutoValue;
 import com.google.common.base.Optional;
 import com.google.common.collect.FluentIterable;
 import com.google.common.collect.ImmutableList;
@@ -103,4 +104,23 @@ final class TestParameterInjectorInternalUtils {
   }
 
   private TestParameterInjectorInternalUtils() {}
+
+  /**
+   * Cache key for values that are calculated for a test method or constructor of a test class.
+   *
+   * <p>The test class is part of the key because a method that is inherited from a base class can
+   * be run by multiple test classes, and its parameter values can depend on the class that runs it.
+   */
+  @AutoValue
+  abstract static class ExecutableAndTestClass {
+    /** The {@link java.lang.reflect.Method} or {@link Constructor}. */
+    abstract Object executable();
+
+    abstract Class<?> testClass();
+
+    static ExecutableAndTestClass create(Object executable, Class<?> testClass) {
+      return new AutoValue_TestParameterInjectorInternalUtils_ExecutableAndTestClass(
+          executable, testClass);
+    }
+  }
 }

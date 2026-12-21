@@ -403,6 +403,102 @@ class TestParameterInjectorJUnit5Test {
     }
   }
 
+  public abstract static class BaseClassWithTestMethodSharedByChildren
+      extends SuccessfulTestCaseBase {
+    abstract Object fieldInChild();
+
+    @TestParameterInjectorTest
+    void testInBase() {
+      storeTestParametersForThisTest(fieldInChild());
+    }
+  }
+
+  @RunAsTest
+  public static class AdvancedCases_WithSharedBaseClass_BooleanFieldInChild
+      extends BaseClassWithTestMethodSharedByChildren {
+    @TestParameter boolean booleanInChild;
+
+    @Override
+    Object fieldInChild() {
+      return booleanInChild;
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("testInBase[booleanInChild=false]", "false")
+          .put("testInBase[booleanInChild=true]", "true")
+          .build();
+    }
+  }
+
+  @RunAsTest
+  public static class AdvancedCases_WithSharedBaseClass_EnumFieldInChild
+      extends BaseClassWithTestMethodSharedByChildren {
+    @TestParameter TestEnum enumInChild;
+
+    @Override
+    Object fieldInChild() {
+      return enumInChild;
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("testInBase[ONE]", "ONE")
+          .put("testInBase[TWO]", "TWO")
+          .put("testInBase[THREE]", "THREE")
+          .build();
+    }
+  }
+
+  public abstract static class BaseClassWithTestClassDependentValuesProvider
+      extends SuccessfulTestCaseBase {
+    @TestParameterInjectorTest
+    @TestParameters(valuesProvider = TestClassNameValuesProvider.class)
+    void testInBase(String testClassName) {
+      storeTestParametersForThisTest(testClassName);
+    }
+
+    private static final class TestClassNameValuesProvider extends TestParametersValuesProvider {
+      @Override
+      public List<TestParametersValues> provideValues(Context context) {
+        String testClassName = context.testClass().getSimpleName();
+        return ImmutableList.of(
+            TestParametersValues.builder()
+                .name(testClassName)
+                .addParameter("testClassName", testClassName)
+                .build());
+      }
+    }
+  }
+
+  @RunAsTest
+  public static class AdvancedCases_WithSharedBaseClass_ValuesProviderInBase_Child1
+      extends BaseClassWithTestClassDependentValuesProvider {
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put(
+              "testInBase[AdvancedCases_WithSharedBaseClass_ValuesProviderInBase_Child1]",
+              "AdvancedCases_WithSharedBaseClass_ValuesProviderInBase_Child1")
+          .build();
+    }
+  }
+
+  @RunAsTest
+  public static class AdvancedCases_WithSharedBaseClass_ValuesProviderInBase_Child2
+      extends BaseClassWithTestClassDependentValuesProvider {
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put(
+              "testInBase[AdvancedCases_WithSharedBaseClass_ValuesProviderInBase_Child2]",
+              "AdvancedCases_WithSharedBaseClass_ValuesProviderInBase_Child2")
+          .build();
+    }
+  }
+
   @RunAsTest(
       failsWithMessage =
           "InvalidTest_TestParameters_EmptyAnnotation.test1(): Either a value or a valuesProvider"

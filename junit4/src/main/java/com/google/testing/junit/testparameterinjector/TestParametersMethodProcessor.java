@@ -30,6 +30,7 @@ import com.google.common.collect.Maps;
 import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.google.testing.junit.testparameterinjector.TestInfo.TestInfoParameter;
+import com.google.testing.junit.testparameterinjector.TestParameterInjectorInternalUtils.ExecutableAndTestClass;
 import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
 import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityParameter;
 import com.google.testing.junit.testparameterinjector.TestParameters.RepeatedTestParameters;
@@ -52,7 +53,7 @@ import java.util.concurrent.ExecutionException;
 @SuppressWarnings("KotlinInternal")
 final class TestParametersMethodProcessor implements TestMethodProcessor {
 
-  private final Cache<Object, ImmutableList<TestParametersValues>>
+  private final Cache<ExecutableAndTestClass, ImmutableList<TestParametersValues>>
       parameterValuesByConstructorOrMethodCache =
           CacheBuilder.newBuilder().maximumSize(1000).build();
 
@@ -215,7 +216,8 @@ final class TestParametersMethodProcessor implements TestMethodProcessor {
       JavaCompatibilityExecutable executable, Class<?> testClass) {
     try {
       return parameterValuesByConstructorOrMethodCache.get(
-          executable.getJavaReflectVersion(), () -> toParameterValuesList(executable, testClass));
+          ExecutableAndTestClass.create(executable.getJavaReflectVersion(), testClass),
+          () -> toParameterValuesList(executable, testClass));
     } catch (ExecutionException e) {
       // Rethrow IllegalStateException because they can be caused by user mistakes and the user
       // doesn't need to know that the caching layer is in between.
