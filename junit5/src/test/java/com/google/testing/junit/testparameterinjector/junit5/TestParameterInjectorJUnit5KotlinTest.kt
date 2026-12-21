@@ -26,6 +26,7 @@ import kotlin.annotation.AnnotationTarget.CLASS
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInfo
 import org.junit.jupiter.params.ParameterizedTest
@@ -344,6 +345,39 @@ class TestParameterInjectorJUnit5KotlinTest {
           "testWithPrimaryConstructorParam[testBoolean2=true,testBoolean3=true,testBoolean1=true]",
           "true:true",
         )
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class NestedCases_WithParameterizedConstructors : SuccessfulTestCaseBase() {
+    private val enclosingValue = "outer"
+
+    @Nested
+    inner class WithPrimaryConstructorParam(@TestParameter private val enabled: Boolean) {
+      @TestParameterInjectorTest
+      fun testPrimaryConstructorParam() {
+        storeTestParametersForThisTest(enclosingValue, enabled)
+      }
+    }
+
+    @Nested
+    inner class WithTestParameters
+    @TestParameters("{label: a}")
+    @TestParameters("{label: b}")
+    constructor(private val label: String) {
+      @TestParameterInjectorTest
+      fun testParameters() {
+        storeTestParametersForThisTest(enclosingValue, label)
+      }
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testPrimaryConstructorParam[enabled=false]", "outer:false")
+        .put("testPrimaryConstructorParam[enabled=true]", "outer:true")
+        .put("testParameters[{label: a}]", "outer:a")
+        .put("testParameters[{label: b}]", "outer:b")
         .buildOrThrow()
     }
   }

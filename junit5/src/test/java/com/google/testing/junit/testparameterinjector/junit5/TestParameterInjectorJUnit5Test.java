@@ -42,6 +42,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -256,6 +257,114 @@ class TestParameterInjectorJUnit5Test {
           .put("withoutParameters[{constr: true},BBB]", "true:BBB")
           .put("withoutParameters[{constr: false},AAA]", "false:AAA")
           .put("withoutParameters[{constr: false},BBB]", "false:BBB")
+          .build();
+    }
+  }
+
+  @RunAsTest
+  static class NestedCases_WithParameterizedConstructors extends SuccessfulTestCaseBase {
+    private final String enclosingValue = "outer";
+
+    @Nested
+    class WithNoConstructorParameters {
+      @TestParameterInjectorTest
+      @TestParameters("{input: foo, output: bar}")
+      void methodParameters(String input, String output) {
+        storeTestParametersForThisTest(enclosingValue, input, output);
+      }
+    }
+
+    @Nested
+    class WithTestParameter {
+      private final boolean enabled;
+      private final int count;
+
+      WithTestParameter(@TestParameter boolean enabled, @TestParameter("3") int count) {
+        this.enabled = enabled;
+        this.count = count;
+      }
+
+      @TestParameterInjectorTest
+      void individualConstructorParameters() {
+        storeTestParametersForThisTest(enclosingValue, enabled, count);
+      }
+    }
+
+    @Nested
+    class WithTestParameter_Generic {
+      private final List<String> names;
+
+      WithTestParameter_Generic(
+          @TestParameter(valuesProvider = StringListValuesProvider.class) List<String> names) {
+        this.names = names;
+      }
+
+      @TestParameterInjectorTest
+      void genericTestParameter() {
+        storeTestParametersForThisTest(enclosingValue, names);
+      }
+    }
+
+    @Nested
+    class WithTestParameters {
+      private final List<String> names;
+
+      @TestParameters(customName = "two names", value = "{names: [Ada, Grace]}")
+      WithTestParameters(List<String> names) {
+        this.names = names;
+      }
+
+      @TestParameterInjectorTest
+      void namedConstructorParameters() {
+        storeTestParametersForThisTest(enclosingValue, names);
+      }
+    }
+
+    @Nested
+    class WithTestParameters_NonGeneric {
+      private final String label;
+
+      @TestParameters("{label: hello}")
+      WithTestParameters_NonGeneric(String label) {
+        this.label = label;
+      }
+
+      @TestParameterInjectorTest
+      void nonGenericTestParameters() {
+        storeTestParametersForThisTest(enclosingValue, label);
+      }
+    }
+
+    @Nested
+    class DeeplyNestedOuter {
+      private final String middleValue = "middle";
+
+      @Nested
+      class DeeplyNestedInner {
+        private final boolean flag;
+
+        DeeplyNestedInner(@TestParameter boolean flag) {
+          this.flag = flag;
+        }
+
+        @TestParameterInjectorTest
+        void deeplyNestedTest() {
+          storeTestParametersForThisTest(enclosingValue, middleValue, flag);
+        }
+      }
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("methodParameters[{input: foo, output: bar}]", "outer:foo:bar")
+          .put("individualConstructorParameters[enabled=false,count=3]", "outer:false:3")
+          .put("individualConstructorParameters[enabled=true,count=3]", "outer:true:3")
+          .put("genericTestParameter[[Ada, Grace]]", "outer:[Ada, Grace]")
+          .put("namedConstructorParameters[two names]", "outer:[Ada, Grace]")
+          .put("nonGenericTestParameters[{label: hello}]", "outer:hello")
+          .put("deeplyNestedTest[flag=false]", "outer:middle:false")
+          .put("deeplyNestedTest[flag=true]", "outer:middle:true")
           .build();
     }
   }
@@ -598,6 +707,20 @@ class TestParameterInjectorJUnit5Test {
     }
   }
 
+  @RunAsTest(
+      failsWithMessage =
+          "WithMissingAnnotation.constructor has at least one parameter annotated with"
+              + " @TestParameter, but parameter number 2 is not annotated with @TestParameter.")
+  static class InvalidTest_Nested_MissingTestParameterAnnotation {
+    @Nested
+    class WithMissingAnnotation {
+      WithMissingAnnotation(@TestParameter boolean enabled, int count) {}
+
+      @TestParameterInjectorTest
+      void test() {}
+    }
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("provideTestClassesThatExpectSuccess")
   void runTest_success(Class<?> testClass) {
@@ -694,6 +817,13 @@ class TestParameterInjectorJUnit5Test {
     ONE,
     TWO,
     THREE;
+  }
+
+  private static final class StringListValuesProvider extends TestParameterValuesProvider {
+    @Override
+    public List<List<String>> provideValues(Context context) {
+      return ImmutableList.of(ImmutableList.of("Ada", "Grace"));
+    }
   }
 
   private static final class TestEnumValuesProvider extends TestParametersValuesProvider {
