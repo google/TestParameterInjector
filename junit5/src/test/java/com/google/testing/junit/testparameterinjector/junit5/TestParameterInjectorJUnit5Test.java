@@ -42,6 +42,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -257,6 +258,50 @@ class TestParameterInjectorJUnit5Test {
           .put("withoutParameters[{constr: false},AAA]", "false:AAA")
           .put("withoutParameters[{constr: false},BBB]", "false:BBB")
           .build();
+    }
+  }
+
+  @RunAsTest
+  static class NestedCases_WithParameterizedConstructors extends SuccessfulTestCaseBase {
+    private final String enclosingValue = "outer";
+
+    @Nested
+    class WithTestParameter {
+      private final boolean enabled;
+      private final int count;
+
+      WithTestParameter(@TestParameter boolean enabled, @TestParameter("3") int count) {
+        this.enabled = enabled;
+        this.count = count;
+      }
+
+      @TestParameterInjectorTest
+      void individualConstructorParameters() {
+        storeTestParametersForThisTest(enclosingValue, enabled, count);
+      }
+    }
+
+    @Nested
+    class WithTestParameters {
+      private final List<String> names;
+
+      @TestParameters(customName = "two names", value = "{names: [Ada, Grace]}")
+      WithTestParameters(List<String> names) {
+        this.names = names;
+      }
+
+      @TestParameterInjectorTest
+      void namedConstructorParameters() {
+        storeTestParametersForThisTest(enclosingValue, names);
+      }
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.of(
+          "individualConstructorParameters[enabled=false,count=3]", "outer:false:3",
+          "individualConstructorParameters[enabled=true,count=3]", "outer:true:3",
+          "namedConstructorParameters[two names]", "outer:[Ada, Grace]");
     }
   }
 
