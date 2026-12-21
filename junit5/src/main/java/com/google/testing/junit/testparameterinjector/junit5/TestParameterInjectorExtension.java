@@ -16,7 +16,6 @@ package com.google.testing.junit.testparameterinjector.junit5;
 
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.Iterables.getOnlyElement;
-import static com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.enclosingInstanceParameterCount;
 
 import com.google.auto.value.AutoValue;
 import com.google.auto.value.extension.memoized.Memoized;
@@ -113,8 +112,7 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
       public boolean supportsParameter(
           ParameterContext parameterContext, ExtensionContext extensionContext) {
         if (parameterContext.getDeclaringExecutable() instanceof Constructor) {
-          Constructor<?> constructor = (Constructor<?>) parameterContext.getDeclaringExecutable();
-          return parameterContext.getIndex() >= enclosingInstanceParameterCount(constructor);
+          return true;
         } else {
           return parameterContext
               .getDeclaringExecutable()
@@ -126,9 +124,7 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
       public Object resolveParameter(
           ParameterContext parameterContext, ExtensionContext extensionContext) {
         if (parameterContext.getDeclaringExecutable() instanceof Constructor) {
-          Constructor<?> constructor = (Constructor<?>) parameterContext.getDeclaringExecutable();
-          return getConstructorParameters()
-              .get(parameterContext.getIndex() - enclosingInstanceParameterCount(constructor));
+          return getConstructorParameters().get(parameterContext.getIndex());
         } else {
           return getTestMethodParameters().get(parameterContext.getIndex());
         }

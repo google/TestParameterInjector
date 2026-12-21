@@ -109,6 +109,7 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>8</maven.compiler.release>
     <kotlin.version>2.2.20</kotlin.version>
   </properties>
 
@@ -196,17 +197,14 @@
               for more info.
             -->
             <arg>-Xannotation-default-target=param-property</arg>
+            <arg>-Xjdk-release=8</arg>
           </args>
         </configuration>
       </plugin>
       <plugin>
         <artifactId>maven-compiler-plugin</artifactId>
-        <version>3.8.1</version>
+        <version>3.14.0</version>
         <configuration>
-          <source>1.8</source>
-          <target>1.8</target>
-          <testSource>1.8</testSource>
-          <testTarget>1.8</testTarget>
           <parameters>true</parameters>
           <compilerArgument>-Xlint:deprecation</compilerArgument>
           <annotationProcessorPaths>
@@ -250,9 +248,6 @@
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-javadoc-plugin</artifactId>
-            <configuration>
-              <source>8</source>
-            </configuration>
             <version>3.2.0</version>
             <executions>
               <execution>

@@ -26,7 +26,6 @@ import java.lang.annotation.Annotation;
 import java.lang.annotation.Repeatable;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
@@ -35,17 +34,6 @@ import javax.annotation.Nullable;
 
 /** Shared utility methods usable across all build targets in this package. */
 final class TestParameterInjectorSharedUtils {
-
-  /**
-   * Returns the number of leading implicit enclosing-instance parameters on {@code constructor} (1
-   * for non-static member classes, 0 otherwise).
-   */
-  static int enclosingInstanceParameterCount(Constructor<?> constructor) {
-    Class<?> declaringClass = constructor.getDeclaringClass();
-    return declaringClass.isMemberClass() && !Modifier.isStatic(declaringClass.getModifiers())
-        ? 1
-        : 0;
-  }
 
   /**
    * Returns whether {@code constructor} is a Kotlin synthetic constructor with a trailing {@code
@@ -59,12 +47,9 @@ final class TestParameterInjectorSharedUtils {
     }
     Class<?>[] parameterTypes = constructor.getParameterTypes();
     return parameterTypes.length > 0
-        && isKotlinDefaultConstructorMarker(parameterTypes[parameterTypes.length - 1]);
-  }
-
-  private static boolean isKotlinDefaultConstructorMarker(Type type) {
-    return type instanceof Class<?>
-        && ((Class<?>) type).getName().equals("kotlin.jvm.internal.DefaultConstructorMarker");
+        && parameterTypes[parameterTypes.length - 1]
+            .getName()
+            .equals("kotlin.jvm.internal.DefaultConstructorMarker");
   }
 
   static ImmutableList<Annotation> filterSingleAndRepeatedAnnotations(
@@ -188,8 +173,7 @@ final class TestParameterInjectorSharedUtils {
         return getParameters();
       } catch (NoSuchMethodError ignored) {
         // Parameter is not available on old Android SDKs, and isn't desugared
-        return JavaCompatibilityParameter.createListFromExecutable(
-            this, index -> Optional.absent());
+        return JavaCompatibilityParameter.createListFromExecutable(this);
       }
     }
 
@@ -203,37 +187,15 @@ final class TestParameterInjectorSharedUtils {
     }
 
     static JavaCompatibilityExecutable create(Constructor<?> constructor) {
-      // Exclude the leading implicit enclosing-instance parameter (for non-static member classes)
-      // and the trailing synthetic Kotlin DefaultConstructorMarker parameter (if present) so
+      // Exclude the trailing synthetic Kotlin DefaultConstructorMarker parameter (if present) so
       // callers only inspect declared constructor parameters. Assumes callers do not pass Kotlin
       // default-argument synthetic constructors (which also include a preceding int bitmask
       // parameter), as TestParameterInjectorInternalUtils.getOnlyConstructor filters those out.
-      int rawParameterCount = constructor.getParameterTypes().length;
-      int enclosingParameterCount = enclosingInstanceParameterCount(constructor);
-      int trailingMarkerCount = hasTrailingKotlinDefaultConstructorMarker(constructor) ? 1 : 0;
-      int declaredParameterCount =
-          rawParameterCount - enclosingParameterCount - trailingMarkerCount;
+      int parameterCount =
+          hasTrailingKotlinDefaultConstructorMarker(constructor)
+              ? constructor.getParameterTypes().length - 1
+              : constructor.getParameterTypes().length;
       return new JavaCompatibilityExecutable() {
-        private <T> T[] declaredParameters(T[] parameters, boolean stripLeadingWhenAmbiguous) {
-          if (enclosingParameterCount == 0 && trailingMarkerCount == 0) {
-            return parameters;
-          }
-          if (parameters.length == rawParameterCount) {
-            return Arrays.copyOfRange(
-                parameters, enclosingParameterCount, rawParameterCount - trailingMarkerCount);
-          }
-          // Generic signatures and some annotation arrays already omit the enclosing instance (or
-          // both synthetic parameters).
-          if (parameters.length <= declaredParameterCount) {
-            return parameters;
-          }
-          // Only reachable when both a leading enclosing-instance parameter and a trailing
-          // DefaultConstructorMarker exist, and reflection already omitted one of them.
-          return stripLeadingWhenAmbiguous
-              ? Arrays.copyOfRange(parameters, enclosingParameterCount, parameters.length)
-              : Arrays.copyOf(parameters, declaredParameterCount);
-        }
-
         @Override
         String getHumanReadableNameSummary() {
           return constructor.getDeclaringClass().getSimpleName() + ".constructor";
@@ -277,45 +239,38 @@ final class TestParameterInjectorSharedUtils {
         @Override
         Annotation[][] getParameterAnnotations() {
           Annotation[][] annotations = constructor.getParameterAnnotations();
-          boolean stripLeadingWhenAmbiguous =
-              annotations.length > 0
-                  && annotations[0].length == 0
-                  && annotations[annotations.length - 1].length > 0;
-          return declaredParameters(annotations, stripLeadingWhenAmbiguous);
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return annotations.length > parameterCount
+              ? Arrays.copyOf(annotations, parameterCount)
+              : annotations;
         }
 
         @Override
         Class<?>[] getParameterTypes() {
-          return declaredParameters(
-              constructor.getParameterTypes(), /* stripLeadingWhenAmbiguous= */ false);
+          Class<?>[] parameterTypes = constructor.getParameterTypes();
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return parameterTypes.length > parameterCount
+              ? Arrays.copyOf(parameterTypes, parameterCount)
+              : parameterTypes;
         }
 
         @Override
         Type[] getGenericParameterTypes() {
           Type[] genericParameterTypes = constructor.getGenericParameterTypes();
-          boolean stripLeadingWhenAmbiguous =
-              genericParameterTypes.length > 0
-                  && !isKotlinDefaultConstructorMarker(
-                      genericParameterTypes[genericParameterTypes.length - 1]);
-          return declaredParameters(genericParameterTypes, stripLeadingWhenAmbiguous);
+          // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
+          return genericParameterTypes.length > parameterCount
+              ? Arrays.copyOf(genericParameterTypes, parameterCount)
+              : genericParameterTypes;
         }
 
         @Override
         ImmutableList<JavaCompatibilityParameter> getParameters() {
           Parameter[] parameters = constructor.getParameters();
-          if (enclosingParameterCount > 0) {
-            // Older JDKs may misalign annotations obtained from Parameter on inner constructors.
-            return JavaCompatibilityParameter.createListFromExecutable(
-                this,
-                index ->
-                    JavaCompatibilityParameter.nameOf(parameters[index + enclosingParameterCount]));
-          }
           // Hide the trailing synthetic Kotlin DefaultConstructorMarker parameter, if present.
-          Parameter[] declaredParameters =
-              parameters.length > declaredParameterCount
-                  ? Arrays.copyOf(parameters, declaredParameterCount)
-                  : parameters;
-          return FluentIterable.from(declaredParameters)
+          if (parameters.length > parameterCount) {
+            parameters = Arrays.copyOf(parameters, parameterCount);
+          }
+          return FluentIterable.from(parameters)
               .transform(JavaCompatibilityParameter::create)
               .toList();
         }
@@ -441,15 +396,11 @@ final class TestParameterInjectorSharedUtils {
 
     static JavaCompatibilityParameter create(Parameter parameter) {
       return create(
-          nameOf(parameter),
+          parameter.isNamePresent() ? Optional.of(parameter.getName()) : Optional.absent(),
           parameter.getType(),
           parameter.getAnnotations(),
           parameter::getParameterizedType,
           parameter::getAnnotationsByType);
-    }
-
-    private static Optional<String> nameOf(Parameter parameter) {
-      return parameter.isNamePresent() ? Optional.of(parameter.getName()) : Optional.absent();
     }
 
     static JavaCompatibilityParameter create(
@@ -491,21 +442,20 @@ final class TestParameterInjectorSharedUtils {
     }
 
     static ImmutableList<JavaCompatibilityParameter> createListFromExecutable(
-        JavaCompatibilityExecutable executable,
-        Function<Integer, Optional<String>> getParameterName) {
+        JavaCompatibilityExecutable executable) {
       Class<?>[] parameterTypes = executable.getParameterTypes();
       Annotation[][] annotations = executable.getParameterAnnotations();
       checkArgument(parameterTypes.length == annotations.length);
 
       ImmutableList.Builder<JavaCompatibilityParameter> resultBuilder = ImmutableList.builder();
       for (int parameterIndex = 0; parameterIndex < annotations.length; parameterIndex++) {
-        Annotation[] parameterAnnotations = annotations[parameterIndex];
+        Annotation[] parameterAnnotations = executable.getParameterAnnotations()[parameterIndex];
         int parameterIndexCopy = parameterIndex;
         resultBuilder.add(
             create(
-                /* maybeName= */ getParameterName.apply(parameterIndex),
+                /* maybeName= */ Optional.absent(),
                 /* type= */ parameterTypes[parameterIndex],
-                /* annotations= */ parameterAnnotations,
+                /* annotations= */ annotations[parameterIndex],
                 /* getParameterizedType= */ () ->
                     executable.getGenericParameterTypes()[parameterIndexCopy],
                 /* getAnnotationsByType= */ annotationClass ->
