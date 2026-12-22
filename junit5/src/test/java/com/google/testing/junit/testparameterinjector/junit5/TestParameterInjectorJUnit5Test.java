@@ -44,6 +44,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.ParameterContext;
+import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -365,6 +369,64 @@ class TestParameterInjectorJUnit5Test {
           .put("nonGenericTestParameters[{label: hello}]", "outer:hello")
           .put("deeplyNestedTest[flag=false]", "outer:middle:false")
           .put("deeplyNestedTest[flag=true]", "outer:middle:true")
+          .build();
+    }
+  }
+
+  @RunAsTest
+  @ExtendWith(OuterInjectedValueResolver.class)
+  static class NestedCases_WithJUnitInjectedOuterConstructor extends SuccessfulTestCaseBase {
+    private final String outerInjectedValue;
+
+    NestedCases_WithJUnitInjectedOuterConstructor(OuterInjectedValue outerInjectedValue) {
+      this.outerInjectedValue = outerInjectedValue.value;
+    }
+
+    @Nested
+    class Inner {
+      @TestParameterInjectorTest
+      void test(@TestParameter boolean flag) {
+        storeTestParametersForThisTest(outerInjectedValue, flag);
+      }
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("test[flag=false]", "injected:false")
+          .put("test[flag=true]", "injected:true")
+          .build();
+    }
+  }
+
+  abstract static class BaseOuterWithParameterizedConstructor extends SuccessfulTestCaseBase {
+    private final boolean baseValue;
+
+    BaseOuterWithParameterizedConstructor(@TestParameter boolean baseValue) {
+      this.baseValue = baseValue;
+    }
+
+    @Nested
+    class Inner {
+      @TestParameterInjectorTest
+      void test(@TestParameter boolean flag) {
+        storeTestParametersForThisTest(baseValue, flag);
+      }
+    }
+  }
+
+  @RunAsTest
+  static class NestedCases_InheritedFromBaseWithParameterizedConstructor
+      extends BaseOuterWithParameterizedConstructor {
+    NestedCases_InheritedFromBaseWithParameterizedConstructor() {
+      super(/* baseValue= */ true);
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("test[flag=false]", "true:false")
+          .put("test[flag=true]", "true:true")
           .build();
     }
   }
@@ -721,6 +783,81 @@ class TestParameterInjectorJUnit5Test {
     }
   }
 
+  @RunAsTest(
+      failsWithMessage =
+          "Parameterized constructors on enclosing class"
+              + " InvalidTest_Nested_OuterClassTestParameterConstructor are not supported for"
+              + " @Nested test class Inner due to JUnit 5 extension scoping limitations. Use"
+              + " @TestParameter fields on InvalidTest_Nested_OuterClassTestParameterConstructor"
+              + " or move the constructor parameter to Inner instead.")
+  static class InvalidTest_Nested_OuterClassTestParameterConstructor {
+    InvalidTest_Nested_OuterClassTestParameterConstructor(@TestParameter boolean enabled) {}
+
+    @Nested
+    class Inner {
+      @TestParameterInjectorTest
+      void test() {}
+    }
+  }
+
+  @RunAsTest(
+      failsWithMessage =
+          "Parameterized constructors on enclosing class"
+              + " InvalidTest_Nested_OuterClassTestParametersConstructor are not supported for"
+              + " @Nested test class Inner due to JUnit 5 extension scoping limitations. Use"
+              + " @TestParameter fields on InvalidTest_Nested_OuterClassTestParametersConstructor"
+              + " or move the constructor parameter to Inner instead.")
+  static class InvalidTest_Nested_OuterClassTestParametersConstructor {
+    @TestParameters("{enabled: true}")
+    InvalidTest_Nested_OuterClassTestParametersConstructor(boolean enabled) {}
+
+    @Nested
+    class Inner {
+      @TestParameterInjectorTest
+      void test() {}
+    }
+  }
+
+  @RunAsTest(
+      failsWithMessage =
+          "Parameterized constructors on enclosing class Middle are not supported for @Nested test"
+              + " class Inner due to JUnit 5 extension scoping limitations. Use @TestParameter"
+              + " fields on Middle or move the constructor parameter to Inner instead.")
+  static class InvalidTest_Nested_MiddleClassTestParameterConstructor {
+    @Nested
+    class Middle {
+      Middle(@TestParameter boolean enabled) {}
+
+      @Nested
+      class Inner {
+        @TestParameterInjectorTest
+        void test() {}
+      }
+    }
+  }
+
+  abstract static class BaseOuterWithInheritedNested {
+    @Nested
+    class Inner {
+      @TestParameterInjectorTest
+      void test() {}
+    }
+  }
+
+  @RunAsTest(
+      failsWithMessage =
+          "Parameterized constructors on enclosing class"
+              + " InvalidTest_Nested_InheritedFromBase_SubOuterTestParameterConstructor are not"
+              + " supported for @Nested test class Inner due to JUnit 5 extension scoping"
+              + " limitations. Use @TestParameter fields on"
+              + " InvalidTest_Nested_InheritedFromBase_SubOuterTestParameterConstructor or move"
+              + " the constructor parameter to Inner instead.")
+  static class InvalidTest_Nested_InheritedFromBase_SubOuterTestParameterConstructor
+      extends BaseOuterWithInheritedNested {
+    InvalidTest_Nested_InheritedFromBase_SubOuterTestParameterConstructor(
+        @TestParameter boolean enabled) {}
+  }
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("provideTestClassesThatExpectSuccess")
   void runTest_success(Class<?> testClass) {
@@ -817,6 +954,28 @@ class TestParameterInjectorJUnit5Test {
     ONE,
     TWO,
     THREE;
+  }
+
+  private static final class OuterInjectedValue {
+    final String value;
+
+    OuterInjectedValue(String value) {
+      this.value = value;
+    }
+  }
+
+  private static final class OuterInjectedValueResolver implements ParameterResolver {
+    @Override
+    public boolean supportsParameter(
+        ParameterContext parameterContext, ExtensionContext extensionContext) {
+      return parameterContext.getParameter().getType().equals(OuterInjectedValue.class);
+    }
+
+    @Override
+    public Object resolveParameter(
+        ParameterContext parameterContext, ExtensionContext extensionContext) {
+      return new OuterInjectedValue("injected");
+    }
   }
 
   private static final class StringListValuesProvider extends TestParameterValuesProvider {

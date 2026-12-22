@@ -533,6 +533,23 @@ class TestParameterInjectorJUnit5KotlinTest {
     @TestParameterInjectorTest fun test(@TestParameter height: Int = 12) {}
   }
 
+  @RunAsTest(
+    failsWithMessage =
+      "Parameterized constructors on enclosing class" +
+        " InvalidTest_Nested_OuterClassPrimaryConstructorParam are not supported for @Nested test" +
+        " class Inner due to JUnit 5 extension scoping limitations. Use @TestParameter fields on" +
+        " InvalidTest_Nested_OuterClassPrimaryConstructorParam or move the constructor parameter" +
+        " to Inner instead."
+  )
+  internal class InvalidTest_Nested_OuterClassPrimaryConstructorParam(
+    @TestParameter val enabled: Boolean
+  ) {
+    @Nested
+    inner class Inner {
+      @TestParameterInjectorTest fun test() {}
+    }
+  }
+
   // ********** Test infrastructure from TestParameterInjectorJUnit5Test ********** //
 
   @ParameterizedTest(name = "{0}")

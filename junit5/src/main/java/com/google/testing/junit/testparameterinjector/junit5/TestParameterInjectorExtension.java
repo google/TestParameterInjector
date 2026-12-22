@@ -23,7 +23,10 @@ import com.google.auto.value.extension.memoized.Memoized;
 import com.google.common.collect.ImmutableList;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.extension.Extension;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -47,8 +50,7 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
   @Override
   public Stream<TestTemplateInvocationContext> provideTestTemplateInvocationContexts(
       ExtensionContext extensionContext) {
-    validateTestMethodAndConstructor(
-        extensionContext.getRequiredTestMethod(), extensionContext.getRequiredTestClass());
+    validateTestMethodAndConstructor(extensionContext);
     List<TestInfo> testInfos =
         testMethodProcessors.calculateTestInfos(
             extensionContext.getRequiredTestMethod(), extensionContext.getRequiredTestClass());
@@ -56,7 +58,26 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
     return testInfos.stream().map(CustomInvocationContext::of);
   }
 
-  private void validateTestMethodAndConstructor(Method testMethod, Class<?> testClass) {
+  private void validateTestMethodAndConstructor(ExtensionContext extensionContext) {
+    Method testMethod = extensionContext.getRequiredTestMethod();
+    Class<?> testClass = extensionContext.getRequiredTestClass();
+    for (Class<?> enclosingClass : enclosingTestClassesOuterToInner(extensionContext)) {
+      for (Constructor<?> enclosingConstructor : enclosingClass.getDeclaredConstructors()) {
+        if (testMethodProcessors.validateConstructor(enclosingConstructor).wasValidated()) {
+          throw new IllegalStateException(
+              String.format(
+                  "Parameterized constructors on enclosing class %s are not supported for @Nested"
+                      + " test class %s due to JUnit 5 extension scoping limitations. Use"
+                      + " @TestParameter fields on %s or move the constructor parameter to %s"
+                      + " instead.",
+                  enclosingClass.getSimpleName(),
+                  testClass.getSimpleName(),
+                  enclosingClass.getSimpleName(),
+                  testClass.getSimpleName()));
+        }
+      }
+    }
+
     checkState(
         testClass.getDeclaredConstructors().length == 1,
         "Only a single constructor is allowed, but found %s in %s",
@@ -73,6 +94,22 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
         testMethod.getAnnotation(TestParameterInjectorTest.class) != null,
         "Each test method handled by this extension should be annotated with"
             + " @TestParameterInjectorTest");
+  }
+
+  private static ImmutableList<Class<?>> enclosingTestClassesOuterToInner(
+      ExtensionContext extensionContext) {
+    Set<Class<?>> seen = new HashSet<>();
+    seen.add(extensionContext.getRequiredTestClass());
+    ImmutableList.Builder<Class<?>> innerToOuter = ImmutableList.builder();
+    Optional<ExtensionContext> parent = extensionContext.getParent();
+    while (parent.isPresent()) {
+      Optional<Class<?>> parentTestClass = parent.get().getTestClass();
+      if (parentTestClass.isPresent() && seen.add(parentTestClass.get())) {
+        innerToOuter.add(parentTestClass.get());
+      }
+      parent = parent.get().getParent();
+    }
+    return innerToOuter.build().reverse();
   }
 
   @AutoValue
