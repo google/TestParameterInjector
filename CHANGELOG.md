@@ -1,3 +1,10 @@
+## 1.26
+
+- JUnit5: Added support for `@Nested` test classes, including `@TestParameter`
+  and `@TestParameters` on nested class constructors, `@TestParameter` fields on
+  enclosing outer classes, and Kotlin default parameter values in `@Nested`
+  classes.
+
 ## 1.25
 
 - Added support for Java records in `@TestParameter` and `@TestParameters`. A
