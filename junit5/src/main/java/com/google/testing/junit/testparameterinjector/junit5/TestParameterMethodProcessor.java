@@ -18,6 +18,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.base.Verify.verify;
+import static com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.enclosingInstanceParameterCount;
 import static java.lang.annotation.RetentionPolicy.RUNTIME;
 
 import com.google.auto.value.AutoAnnotation;
@@ -475,7 +476,8 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
                           methodExecutable,
                           methodAnnotations,
                           Origin.METHOD_PARAMETER,
-                          createTestInstance(testClass, testInstanceValues))));
+                          createTestInstance(
+                              testClass, enclosingTestClasses, testInstanceValues))));
             }
             return resultBuilder.build();
           });
@@ -716,7 +718,9 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
    * only meant to be used for evaluating the default parameter values of a test method.
    */
   private static Object createTestInstance(
-      Class<?> testClass, List<TestParameterValueHolder> testInstanceValues) {
+      Class<?> testClass,
+      ImmutableList<Class<?>> enclosingTestClasses,
+      List<TestParameterValueHolder> testInstanceValues) {
     Constructor<?> constructor = TestParameterInjectorInternalUtils.getOnlyConstructor(testClass);
     JavaCompatibilityExecutable constructorExecutable =
         JavaCompatibilityExecutable.create(constructor);
@@ -737,13 +741,73 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
           KotlinHooksForTestParameterInjectorImpl.INSTANCE.adaptParametersForJvmCall(
               constructorExecutable, constructorParameters);
     }
+    // Only relevant for JUnit5 @Nested classes, whose constructors take the enclosing outer
+    // instance as an implicit leading parameter.
+    if (enclosingInstanceParameterCount(constructor) > 0) {
+      checkState(
+          !enclosingTestClasses.isEmpty(),
+          "%s: Expected at least one enclosing test class when evaluating Kotlin default parameter"
+              + " values",
+          testClass.getName());
+      Object enclosingInstance = createEnclosingInstance(enclosingTestClasses, testInstanceValues);
+      List<Object> argumentsWithEnclosing = new ArrayList<>(constructorParameters.size() + 1);
+      argumentsWithEnclosing.add(enclosingInstance);
+      argumentsWithEnclosing.addAll(constructorParameters);
+      constructorParameters = argumentsWithEnclosing;
+    }
     try {
+      constructor.setAccessible(true);
       Object testInstance = constructor.newInstance(constructorParameters.toArray());
       injectFieldValues(testInstance, testClass, testInstanceValues);
       return testInstance;
     } catch (ReflectiveOperationException e) {
       throw new RuntimeException(e);
     }
+  }
+
+  /**
+   * Instantiates {@code enclosingTestClasses} from outermost to innermost with their {@link
+   * Origin#FIELD} values injected, returning the innermost enclosing instance. Only relevant for
+   * JUnit5 {@code @Nested} classes.
+   */
+  private static Object createEnclosingInstance(
+      ImmutableList<Class<?>> enclosingTestClasses,
+      List<TestParameterValueHolder> testInstanceValues) {
+    Object enclosingInstance = null;
+    for (Class<?> enclosingClass : enclosingTestClasses) {
+      checkState(
+          !Modifier.isAbstract(enclosingClass.getModifiers()),
+          "%s: Enclosing class cannot be abstract when evaluating Kotlin default parameter values",
+          enclosingClass.getName());
+      Constructor<?> constructor =
+          TestParameterInjectorInternalUtils.getOnlyConstructor(enclosingClass);
+      JavaCompatibilityExecutable constructorExecutable =
+          JavaCompatibilityExecutable.create(constructor);
+      checkState(
+          constructorExecutable.getParameterTypes().length == 0,
+          "%s: Enclosing class constructor must have no parameters when evaluating Kotlin default"
+              + " parameter values",
+          enclosingClass.getName());
+
+      Object[] constructorArguments;
+      if (enclosingInstanceParameterCount(constructor) > 0) {
+        checkState(
+            enclosingInstance != null,
+            "%s: Missing enclosing instance when evaluating Kotlin default parameter values",
+            enclosingClass.getName());
+        constructorArguments = new Object[] {enclosingInstance};
+      } else {
+        constructorArguments = new Object[0];
+      }
+      try {
+        constructor.setAccessible(true);
+        enclosingInstance = constructor.newInstance(constructorArguments);
+        injectFieldValues(enclosingInstance, enclosingClass, testInstanceValues);
+      } catch (ReflectiveOperationException e) {
+        throw new RuntimeException(e);
+      }
+    }
+    return checkNotNull(enclosingInstance);
   }
 
   /** Converts a single combination of values (one per parameter) to value holders. */

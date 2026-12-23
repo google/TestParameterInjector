@@ -476,6 +476,140 @@ class TestParameterInjectorJUnit5KotlinTest {
   }
 
   @RunAsTest
+  internal class NestedCases_WithKotlinDefaultMethodParameters : SuccessfulTestCaseBase() {
+    private val outerPrefix = "outer"
+    @TestParameter("1", "2") var outerStart: Int = 0
+
+    @Nested
+    inner class WithInterdependentDefaults {
+      @TestParameterInjectorTest
+      fun testRange(
+        @TestParameter end: Int = KotlinTestParameters.testValuesIn(outerStart..2),
+        @TestParameter
+        label: String = KotlinTestParameters.testValues("$outerPrefix:$outerStart:$end"),
+      ) {
+        storeTestParametersForThisTest(outerStart, end, label)
+      }
+    }
+
+    @Nested
+    inner class WithConstructorParamAndDefaults(@TestParameter private val flag: Boolean) {
+      @TestParameter("10") var innerOffset: Int = 0
+
+      @TestParameterInjectorTest
+      fun testCombined(
+        @TestParameter
+        summary: String =
+          KotlinTestParameters.testValues("$outerPrefix:$outerStart:$flag:$innerOffset")
+      ) {
+        storeTestParametersForThisTest(outerStart, flag, innerOffset, summary)
+      }
+    }
+
+    @Nested
+    inner class Middle {
+      @TestParameter("m") var middleTag: String = ""
+
+      @Nested
+      inner class Inner {
+        @TestParameterInjectorTest
+        fun testDeeplyNested(
+          @TestParameter
+          tag: String = KotlinTestParameters.testValues("$outerPrefix:$outerStart:$middleTag")
+        ) {
+          storeTestParametersForThisTest(outerStart, middleTag, tag)
+        }
+      }
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testRange[outerStart=1,end=1,outer:1:1]", "1:1:outer:1:1")
+        .put("testRange[outerStart=1,end=2,outer:1:2]", "1:2:outer:1:2")
+        .put("testRange[outerStart=2,end=2,outer:2:2]", "2:2:outer:2:2")
+        .put(
+          "testCombined[outerStart=1,innerOffset=10,flag=false,outer:1:false:10]",
+          "1:false:10:outer:1:false:10",
+        )
+        .put(
+          "testCombined[outerStart=1,innerOffset=10,flag=true,outer:1:true:10]",
+          "1:true:10:outer:1:true:10",
+        )
+        .put(
+          "testCombined[outerStart=2,innerOffset=10,flag=false,outer:2:false:10]",
+          "2:false:10:outer:2:false:10",
+        )
+        .put(
+          "testCombined[outerStart=2,innerOffset=10,flag=true,outer:2:true:10]",
+          "2:true:10:outer:2:true:10",
+        )
+        .put("testDeeplyNested[outerStart=1,m,outer:1:m]", "1:m:outer:1:m")
+        .put("testDeeplyNested[outerStart=2,m,outer:2:m]", "2:m:outer:2:m")
+        .buildOrThrow()
+    }
+  }
+
+  internal abstract class AbstractBaseOuterWithDefaultMethodParams : SuccessfulTestCaseBase() {
+    abstract val prefix: String
+    @TestParameter var baseFlag: Boolean = false
+
+    @Nested
+    inner class Inner {
+      @TestParameterInjectorTest
+      fun testInheritedDefault(
+        @TestParameter label: String = KotlinTestParameters.testValues("$prefix:$baseFlag")
+      ) {
+        storeTestParametersForThisTest(baseFlag, label)
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class NestedCases_WithKotlinDefaultMethodParameters_AbstractBaseOuter :
+    AbstractBaseOuterWithDefaultMethodParams() {
+    override val prefix: String = "sub"
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testInheritedDefault[baseFlag=false,sub:false]", "false:sub:false")
+        .put("testInheritedDefault[baseFlag=true,sub:true]", "true:sub:true")
+        .buildOrThrow()
+    }
+  }
+
+  internal open class OpenBaseOuterWithDefaultMethodParams : SuccessfulTestCaseBase() {
+    open val prefix: String = "base"
+
+    @Nested
+    inner class Inner {
+      @TestParameterInjectorTest
+      fun testOverriddenPropertyDefault(
+        @TestParameter label: String = KotlinTestParameters.testValues(prefix)
+      ) {
+        storeTestParametersForThisTest(label)
+      }
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testOverriddenPropertyDefault[base]", "base")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class NestedCases_WithKotlinDefaultMethodParameters_OpenBaseOuter :
+    OpenBaseOuterWithDefaultMethodParams() {
+    override val prefix: String = "overridden"
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testOverriddenPropertyDefault[overridden]", "overridden")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
   internal class TestParameter_WithDefaultValues_OnMethod() : SuccessfulTestCaseBase() {
 
     @TestParameterInjectorTest

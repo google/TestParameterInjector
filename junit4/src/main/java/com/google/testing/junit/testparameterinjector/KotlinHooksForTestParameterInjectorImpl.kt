@@ -38,6 +38,7 @@ import kotlin.reflect.KProperty
 import kotlin.reflect.KType
 import kotlin.reflect.KVisibility
 import kotlin.reflect.full.declaredMemberProperties
+import kotlin.reflect.jvm.isAccessible
 import kotlin.reflect.jvm.javaConstructor
 import kotlin.reflect.jvm.javaField
 import kotlin.reflect.jvm.javaMethod
@@ -420,6 +421,7 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
     functionDescription: String,
   ): ImmutableList<TestParameterValue> {
     try {
+      function.isAccessible = true
       val unused =
         function.callBy(
           if (testInstance == null) {
