@@ -418,9 +418,10 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       return parameterValuesCache.get(
           ParameterValuesCacheKey.create(method, testClass, enclosingTestClasses),
           () -> {
+            Constructor<?> constructor =
+                TestParameterInjectorInternalUtils.getOnlyConstructor(testClass);
             JavaCompatibilityExecutable constructorExecutable =
-                JavaCompatibilityExecutable.create(
-                    TestParameterInjectorInternalUtils.getOnlyConstructor(testClass));
+                JavaCompatibilityExecutable.create(constructor);
             JavaCompatibilityExecutable methodExecutable =
                 JavaCompatibilityExecutable.create(method);
 
@@ -439,14 +440,47 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
 
             // The values that are set on the test instance (as opposed to passed to the test
             // method).
-            List<List<TestParameterValueHolder>> testInstanceValueCombinations =
-                cartesianCombine(
-                    Lists.cartesianProduct(getFieldValueHolders(testClass, enclosingTestClasses)),
-                    calculateCartesianValueCombinations(
-                        constructorExecutable,
-                        getAnnotationWithMetadataListWithType(constructorExecutable, testClass),
-                        Origin.CONSTRUCTOR_PARAMETER,
-                        /* testInstance= */ null));
+            ImmutableList<AnnotationWithMetadata> constructorAnnotations =
+                getAnnotationWithMetadataListWithType(constructorExecutable, testClass);
+            List<List<TestParameterValueHolder>> testInstanceValueCombinations;
+            if (enclosingInstanceParameterCount(constructor) > 0
+                && hasKotlinDefaultParameters(constructorExecutable)) {
+              checkState(
+                  !enclosingTestClasses.isEmpty(),
+                  "%s: Expected at least one enclosing test class when evaluating Kotlin default"
+                      + " parameter values",
+                  testClass.getName());
+              // Only relevant for JUnit5 @Nested classes: The Kotlin default parameter values of an
+              // inner class constructor are evaluated on an enclosing instance, so they may depend
+              // on @TestParameter fields of enclosing classes. This means that they have to be
+              // calculated separately for each combination of those enclosing field values.
+              ImmutableList.Builder<List<TestParameterValueHolder>> testInstanceBuilder =
+                  ImmutableList.builder();
+              List<List<TestParameterValueHolder>> ownFieldCombinations =
+                  Lists.cartesianProduct(getFieldValueHoldersForClass(testClass));
+              for (List<TestParameterValueHolder> enclosingFieldValues :
+                  Lists.cartesianProduct(getEnclosingFieldValueHolders(enclosingTestClasses))) {
+                testInstanceBuilder.addAll(
+                    cartesianCombine(
+                        cartesianCombine(
+                            ImmutableList.of(enclosingFieldValues), ownFieldCombinations),
+                        calculateCartesianValueCombinations(
+                            constructorExecutable,
+                            constructorAnnotations,
+                            Origin.CONSTRUCTOR_PARAMETER,
+                            createEnclosingInstance(enclosingTestClasses, enclosingFieldValues))));
+              }
+              testInstanceValueCombinations = testInstanceBuilder.build();
+            } else {
+              testInstanceValueCombinations =
+                  cartesianCombine(
+                      Lists.cartesianProduct(getFieldValueHolders(testClass, enclosingTestClasses)),
+                      calculateCartesianValueCombinations(
+                          constructorExecutable,
+                          constructorAnnotations,
+                          Origin.CONSTRUCTOR_PARAMETER,
+                          /* testInstance= */ null));
+            }
 
             ImmutableList<AnnotationWithMetadata> methodAnnotations =
                 getAnnotationWithMetadataListWithType(methodExecutable, testClass);
@@ -509,6 +543,14 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
 
   private ImmutableList<ImmutableList<TestParameterValueHolder>> getFieldValueHolders(
       Class<?> testClass, ImmutableList<Class<?>> enclosingTestClasses) {
+    return ImmutableList.<ImmutableList<TestParameterValueHolder>>builder()
+        .addAll(getEnclosingFieldValueHolders(enclosingTestClasses))
+        .addAll(getFieldValueHoldersForClass(testClass))
+        .build();
+  }
+
+  private static ImmutableList<ImmutableList<TestParameterValueHolder>>
+      getEnclosingFieldValueHolders(ImmutableList<Class<?>> enclosingTestClasses) {
     ImmutableList.Builder<ImmutableList<TestParameterValueHolder>> resultBuilder =
         ImmutableList.builder();
     // Relevant for JUnit5 @Nested tests, which can have @TestParameter fields on enclosing outer
@@ -516,7 +558,6 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     for (Class<?> enclosingClass : enclosingTestClasses) {
       resultBuilder.addAll(getFieldValueHoldersForClass(enclosingClass));
     }
-    resultBuilder.addAll(getFieldValueHoldersForClass(testClass));
     return resultBuilder.build();
   }
 
@@ -673,7 +714,8 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
    * a default value, which are allowed to depend on the parameters that precede them.
    *
    * @param testInstance the instance that Kotlin default parameter values should be evaluated on,
-   *     or null if the given executable is a constructor or has no default parameter values.
+   *     or null if the given executable is a constructor or has no default parameter values. For
+   *     the constructor of a JUnit5 {@code @Nested} class, this is the enclosing instance.
    */
   private static List<List<TestParameterValueHolder>> calculateCartesianValueCombinations(
       JavaCompatibilityExecutable executable,

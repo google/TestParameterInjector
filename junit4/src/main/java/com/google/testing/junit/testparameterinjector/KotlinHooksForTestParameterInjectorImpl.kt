@@ -14,6 +14,7 @@
 
 package com.google.testing.junit.testparameterinjector
 
+import com.google.common.base.Defaults
 import com.google.common.base.Function
 import com.google.common.base.Optional
 import com.google.common.cache.Cache
@@ -421,9 +422,9 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
     functionDescription: String,
   ): ImmutableList<TestParameterValue> {
     try {
-      function.isAccessible = true
+      // Only relevant for JUnit5 @Nested classes: callBy() fails for inner class constructors.
       val unused =
-        function.callBy(
+        function.callByWithInnerClassWorkaround(
           if (testInstance == null) {
             mapOf()
           } else {
@@ -466,6 +467,57 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
           )
       }
     }
+  }
+
+  /**
+   * Does the same as [KFunction.callBy], with a workaround for inner class constructors. This is
+   * only relevant for JUnit5 `@Nested` classes.
+   *
+   * `callBy()` fails for an inner class constructor that has to evaluate a default parameter value
+   * (with an error like "Callable expects 5 arguments, but 4 were provided"), because
+   * kotlin-reflect counts the enclosing instance twice. This workaround directly calls the
+   * synthetic constructor that the Kotlin compiler generates for default parameter values instead.
+   * Its parameters are the enclosing instance, the declared parameters, a bit mask of the declared
+   * parameters that should get their default value, and a marker that is always null.
+   *
+   * To keep this workaround simple, more than 32 parameters are not supported, because they would
+   * need more than one bit mask.
+   */
+  private fun KFunction<*>.callByWithInnerClassWorkaround(arguments: Map<KParameter, Any?>): Any? {
+    val constructor = javaConstructor
+    if (constructor == null || parameters.none { it.kind == KParameter.Kind.INSTANCE }) {
+      isAccessible = true
+      return callBy(arguments)
+    }
+
+    val instanceParameter = parameters.single { it.kind == KParameter.Kind.INSTANCE }
+    require(arguments[instanceParameter] != null) {
+      "Missing enclosing instance argument for ${constructor.declaringClass.simpleName}"
+    }
+    require(parameters.size <= 33) {
+      "Inner class constructors with more than 32 parameters are not supported for Kotlin default" +
+        " parameter values, found ${parameters.size - 1} in ${constructor.declaringClass.simpleName}"
+    }
+    val syntheticConstructor =
+      constructor.declaringClass.declaredConstructors.single {
+        TestParameterInjectorSharedUtils.hasTrailingKotlinDefaultConstructorMarker(it) &&
+          it.parameterTypes.size == parameters.size + 2 // The bit mask and the marker
+      }
+    var defaultValuesMask = 0
+    val jvmArguments = parameters.mapIndexed { index, parameter ->
+      if (parameter in arguments) {
+        val value = arguments[parameter]
+        val unboxer =
+          createUnboxerIfNeeded(parameter.type, syntheticConstructor.parameterTypes[index])
+        if (unboxer != null) unboxer.maybeUnbox(value) else value
+      } else {
+        // The enclosing instance (at index 0) is not part of the bit mask
+        defaultValuesMask = defaultValuesMask or (1 shl (index - 1))
+        Defaults.defaultValue(syntheticConstructor.parameterTypes[index])
+      }
+    }
+    syntheticConstructor.isAccessible = true
+    return syntheticConstructor.newInstance(*jvmArguments.toTypedArray(), defaultValuesMask, null)
   }
 
   private fun assertAtLeastOneValue(

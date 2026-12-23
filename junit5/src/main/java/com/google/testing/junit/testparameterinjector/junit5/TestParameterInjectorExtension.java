@@ -15,7 +15,6 @@
 package com.google.testing.junit.testparameterinjector.junit5;
 
 import static com.google.common.base.Preconditions.checkState;
-import static com.google.common.collect.Iterables.getOnlyElement;
 import static com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.enclosingInstanceParameterCount;
 
 import com.google.auto.value.AutoValue;
@@ -81,13 +80,7 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
       }
     }
 
-    checkState(
-        testClass.getDeclaredConstructors().length == 1,
-        "Only a single constructor is allowed, but found %s in %s",
-        testClass.getDeclaredConstructors().length,
-        testClass.getSimpleName());
-    Constructor<?> constructor =
-        getOnlyElement(ImmutableList.copyOf(testClass.getDeclaredConstructors()));
+    Constructor<?> constructor = TestParameterInjectorInternalUtils.getOnlyConstructor(testClass);
 
     testMethodProcessors.validateConstructor(constructor).assertValid();
 
@@ -123,7 +116,7 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
     @Memoized
     List<Object> getConstructorParameters() {
       Constructor<?> constructor =
-          getOnlyElement(ImmutableList.copyOf(testInfo().getTestClass().getDeclaredConstructors()));
+          TestParameterInjectorInternalUtils.getOnlyConstructor(testInfo().getTestClass());
 
       return testMethodProcessors.getConstructorParameters(constructor, testInfo());
     }

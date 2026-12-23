@@ -610,6 +610,103 @@ class TestParameterInjectorJUnit5KotlinTest {
   }
 
   @RunAsTest
+  internal class NestedCases_WithKotlinDefaultConstructorParameters : SuccessfulTestCaseBase() {
+    private val outerPrefix = "outer"
+
+    @Nested
+    inner class WithInterdependentDefaults(
+      @TestParameter private val start: Int = KotlinTestParameters.testValues(1, 2),
+      @TestParameter private val end: Int = KotlinTestParameters.testValuesIn(start..2),
+      @TestParameter
+      private val label: String = KotlinTestParameters.testValues("$outerPrefix:$start:$end"),
+    ) {
+      @TestParameterInjectorTest
+      fun testRange(@TestParameter sum: Int = KotlinTestParameters.testValues(start + end)) {
+        storeTestParametersForThisTest(start, end, label, sum)
+      }
+    }
+
+    @Nested
+    inner class WithValueClassParameters(
+      @TestParameter("a", "b") private val prefix: StringValueClass,
+      @TestParameter
+      private val scale: DoubleValueClass =
+        KotlinTestParameters.testValues(DoubleValueClass(1.0), DoubleValueClass(2.0)),
+      @TestParameter
+      private val label: String =
+        KotlinTestParameters.testValues("${prefix.onlyValue}:${scale.onlyValue}"),
+    ) {
+      @TestParameterInjectorTest
+      fun testValueClasses() {
+        storeTestParametersForThisTest(prefix.onlyValue, scale.onlyValue, label)
+      }
+    }
+
+    @Nested
+    inner class WithNullableWrappingValueClassParameter(
+      @TestParameter
+      private val wrapped: NullableStringValueClass =
+        KotlinTestParameters.testValues(
+          NullableStringValueClass(null),
+          NullableStringValueClass("ok"),
+        ),
+      @TestParameter
+      private val label: String = KotlinTestParameters.testValues("val:${wrapped.onlyValue}"),
+    ) {
+      @TestParameterInjectorTest
+      fun testNullableWrappingValueClass() {
+        storeTestParametersForThisTest(wrapped.onlyValue, label)
+      }
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testRange[start=1,end=1,outer:1:1,sum=2]", "1:1:outer:1:1:2")
+        .put("testRange[start=1,end=2,outer:1:2,sum=3]", "1:2:outer:1:2:3")
+        .put("testRange[start=2,end=2,outer:2:2,sum=4]", "2:2:outer:2:2:4")
+        .put("testValueClasses[a,DoubleValueClass(onlyValue=1.0),a:1.0]", "a:1.0:a:1.0")
+        .put("testValueClasses[a,DoubleValueClass(onlyValue=2.0),a:2.0]", "a:2.0:a:2.0")
+        .put("testValueClasses[b,DoubleValueClass(onlyValue=1.0),b:1.0]", "b:1.0:b:1.0")
+        .put("testValueClasses[b,DoubleValueClass(onlyValue=2.0),b:2.0]", "b:2.0:b:2.0")
+        .put(
+          "testNullableWrappingValueClass[NullableStringValueClass(onlyValue=null),val:null]",
+          "null:val:null",
+        )
+        .put(
+          "testNullableWrappingValueClass[NullableStringValueClass(onlyValue=ok),val:ok]",
+          "ok:val:ok",
+        )
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class NestedCases_WithKotlinDefaultConstructorParameters_DependingOnOuterFields :
+    SuccessfulTestCaseBase() {
+    @TestParameter("1", "2") var outerStart: Int = 0
+
+    @Nested
+    inner class WithDefaultDependingOnOuterField(
+      @TestParameter private val end: Int = KotlinTestParameters.testValuesIn(outerStart..2)
+    ) {
+      @TestParameter("a") var innerTag: String = ""
+
+      @TestParameterInjectorTest
+      fun testOuterFieldDefault() {
+        storeTestParametersForThisTest(outerStart, innerTag, end)
+      }
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testOuterFieldDefault[outerStart=1,a,end=1]", "1:a:1")
+        .put("testOuterFieldDefault[outerStart=1,a,end=2]", "1:a:2")
+        .put("testOuterFieldDefault[outerStart=2,a,end=2]", "2:a:2")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
   internal class TestParameter_WithDefaultValues_OnMethod() : SuccessfulTestCaseBase() {
 
     @TestParameterInjectorTest
@@ -839,6 +936,8 @@ class TestParameterInjectorJUnit5KotlinTest {
   @JvmInline value class ColorValueClass(val onlyValue: Color)
 
   @JvmInline value class StringValueClass(val onlyValue: String)
+
+  @JvmInline value class NullableStringValueClass(val onlyValue: String?)
 
   @JvmInline value class DoubleValueClass(val onlyValue: Double)
 
