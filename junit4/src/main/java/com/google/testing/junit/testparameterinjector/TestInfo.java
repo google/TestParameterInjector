@@ -39,6 +39,7 @@ import javax.annotation.Nullable;
 
 /** A POJO containing information about a test (name and anotations). */
 @AutoValue
+@SuppressWarnings("KotlinInternal")
 abstract class TestInfo {
 
   /**
@@ -68,16 +69,23 @@ abstract class TestInfo {
    */
   abstract ImmutableList<Class<?>> getEnclosingTestClasses();
 
+  /**
+   * The method name to display in JUnit test names and messages (with any unambiguous Kotlin
+   * {@code @JvmInline value class} mangling suffix stripped). Computed once when creating the
+   * initial {@code TestInfo} and preserved across parameter/annotation copies.
+   */
+  abstract String getMethodName();
+
   // Memoized because this is called several times per test (e.g. when shortening and deduplicating
   // names and when JUnit describes the test), which adds up when there are many tests.
   @Memoized
   public String getName() {
     if (getParameters().isEmpty()) {
-      return getMethod().getName();
+      return getMethodName();
     } else {
       return String.format(
           "%s[%s]",
-          getMethod().getName(),
+          getMethodName(),
           FluentIterable.from(getParameters())
               .transform(TestInfoParameter::getValueInTestName)
               .join(Joiner.on(",")));
@@ -109,6 +117,7 @@ abstract class TestInfo {
         getMethod(),
         getTestClass(),
         getEnclosingTestClasses(),
+        getMethodName(),
         ImmutableList.<TestInfoParameter>builder()
             .addAll(this.getParameters())
             .addAll(parameters)
@@ -120,7 +129,12 @@ abstract class TestInfo {
     ImmutableList<Annotation> newAnnotations =
         ImmutableList.<Annotation>builder().addAll(this.getAnnotations()).add(annotation).build();
     return new AutoValue_TestInfo(
-        getMethod(), getTestClass(), getEnclosingTestClasses(), getParameters(), newAnnotations);
+        getMethod(),
+        getTestClass(),
+        getEnclosingTestClasses(),
+        getMethodName(),
+        getParameters(),
+        newAnnotations);
   }
 
   /**
@@ -135,6 +149,7 @@ abstract class TestInfo {
         getMethod(),
         getTestClass(),
         getEnclosingTestClasses(),
+        getMethodName(),
         FluentIterable.from(
                 ContiguousSet.create(
                     Range.closedOpen(0, getParameters().size()), DiscreteDomain.integers()))
@@ -153,6 +168,7 @@ abstract class TestInfo {
         method,
         testClass,
         /* enclosingTestClasses= */ ImmutableList.of(),
+        getDisplayMethodName(method, testClass),
         /* parameters= */ ImmutableList.of(),
         ImmutableList.copyOf(annotations));
   }
@@ -172,8 +188,18 @@ abstract class TestInfo {
         method,
         testClass,
         enclosingTestClasses,
+        getDisplayMethodName(method, testClass),
         /* parameters= */ ImmutableList.of(),
         ImmutableList.copyOf(annotations));
+  }
+
+  private static String getDisplayMethodName(Method method, Class<?> testClass) {
+    if (method.getParameterTypes().length == 0
+        || !method.getName().contains("-")
+        || !TestParameterInjectorInternalUtils.isKotlinClass(method.getDeclaringClass())) {
+      return method.getName();
+    }
+    return KotlinHooksForTestParameterInjectorImpl.INSTANCE.getDisplayMethodName(method, testClass);
   }
 
   static ImmutableList<TestInfo> shortenNamesIfNecessary(List<TestInfo> testInfos) {
@@ -212,7 +238,7 @@ abstract class TestInfo {
   private static int getMaxCharactersPerParameter(TestInfo testInfo, int numberOfParameters) {
     int maxLengthOfAllParameters =
         // Subtract 2 characters for square brackets
-        MAX_TEST_NAME_LENGTH - testInfo.getMethod().getName().length() - 2;
+        MAX_TEST_NAME_LENGTH - testInfo.getMethodName().length() - 2;
 
     // Subtract 4 characters to leave place for joining commas and the parameter index.
     return maxLengthOfAllParameters / numberOfParameters - 4;

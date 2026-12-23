@@ -31,6 +31,7 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.ExecutionException
+import kotlin.jvm.java
 import kotlin.jvm.kotlin
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
@@ -249,6 +250,14 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
   override fun adaptFieldValueForJvmSet(field: Field, value: Any?): Any? {
     val unboxer = unwrapCacheExceptions { fieldUnboxerCache.get(field) }.orNull() ?: return value
     return unboxer.maybeUnbox(value)
+  }
+
+  override fun getDisplayMethodName(method: Method, testClass: Class<*>): String {
+    val unmangled = unmangleValueClassMethodName(method) ?: return method.name
+    if (hasCollidingOverload(method, testClass, unmangled)) {
+      return method.name
+    }
+    return unmangled.displayName
   }
 
   private inline fun <T> unwrapCacheExceptions(block: () -> T): T {
@@ -572,6 +581,113 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
       return result
     }
   }
+
+  /**
+   * Attempts to strip kotlinc's `-<7-char-hash>` value-class mangling suffix from [method], or
+   * returns null if [method] does not have a recognizable value-class mangling suffix.
+   *
+   * Intentional simplifications (falling back conservatively to keeping the JVM method name):
+   * - Only checks value-class parameters (excluding `kotlin.Result`), not return types or generic
+   *   upper bounds, since JUnit test methods return `Unit` and are not generic.
+   * - Does not reverse `-Xsanitize-parentheses` (`(` / `)` -> `$_`), so backtick names containing
+   *   parentheses compiled with that flag keep their JVM name.
+   * - Because `@JvmName` has `BINARY` retention, an explicit `@JvmName` matching `<kotlinName>-<7
+   *   base64url chars>` (optionally followed by `$<module>` for `internal` functions) cannot be
+   *   distinguished from a kotlinc mangling hash and will be stripped.
+   */
+  private fun unmangleValueClassMethodName(method: Method): UnmangledMethodName? {
+    return try {
+      val function = executableToFunction(JavaCompatibilityExecutable.create(method))
+      val hasValueClassParam =
+        function.parameters.any { param ->
+          param.kind == KParameter.Kind.VALUE &&
+            (param.type.classifier as? KClass<*>)?.isValue == true &&
+            param.type.classifier != Result::class
+        }
+      if (!hasValueClassParam) {
+        return null
+      }
+
+      val jvmName = method.name
+      val kotlinName = function.name
+      if (!jvmName.startsWith("$kotlinName-")) {
+        return null
+      }
+      val match =
+        VALUE_CLASS_MANGLING_SUFFIX_REGEX.matchEntire(jvmName.removePrefix(kotlinName))
+          ?: return null
+      val moduleSuffix = match.groupValues[1]
+      if (moduleSuffix.isNotEmpty() && function.visibility != KVisibility.INTERNAL) {
+        return null
+      }
+      UnmangledMethodName(kotlinName = kotlinName, displayName = kotlinName + moduleSuffix)
+    } catch (e: LinkageError) {
+      // Rethrow NoClassDefFoundError and similar linkage errors. We don't want to swallow these.
+      throw e
+    } catch (_: Error) {
+      // For some Android classes, kotlin reflection fails because of a Kotlin-internal
+      // consistency check. This is a workaround to avoid breaking these tests.
+      null
+    } catch (_: GetJavaExecutableFailureException) {
+      null
+    } catch (_: NoSuchElementException) {
+      null
+    }
+  }
+
+  /**
+   * Checks whether unmangling [method] to [unmangled] would collide with another test method on
+   * [testClass].
+   *
+   * Intentional simplifications:
+   * - Inspects `testClass.methods` (all `public` JVM methods, which covers `public` and `internal`
+   *   Kotlin methods as well as inherited/interface methods with overrides already deduplicated by
+   *   the JVM) plus non-public, non-private methods in `testClass.declaredMethods` (covering
+   *   `protected` Kotlin and package-private Java overloads declared on `testClass`, e.g. in JUnit
+   *   5). Inherited non-public overloads declared on superclasses are not checked.
+   * - Treats any annotated method (`annotations.isNotEmpty()`) as a potential test method rather
+   *   than maintaining a list of JUnit4/JUnit5/custom test annotations; an annotated non-private
+   *   non-test helper with the exact same name conservatively prevents unmangling.
+   */
+  private fun hasCollidingOverload(
+    method: Method,
+    testClass: Class<*>,
+    unmangled: UnmangledMethodName,
+  ): Boolean {
+    return testClass.methods.any { collidesWith(it, method, unmangled) } ||
+      testClass.declaredMethods.any {
+        !Modifier.isPublic(it.modifiers) &&
+          !Modifier.isPrivate(it.modifiers) &&
+          collidesWith(it, method, unmangled)
+      }
+  }
+
+  private fun collidesWith(other: Method, method: Method, unmangled: UnmangledMethodName): Boolean {
+    if (
+      other == method ||
+        other.isSynthetic ||
+        other.isBridge ||
+        Modifier.isStatic(other.modifiers) ||
+        other.annotations.isEmpty()
+    ) {
+      return false
+    }
+    if (other.name == unmangled.displayName) {
+      return true
+    }
+    return other.parameterTypes.isNotEmpty() &&
+      other.name.startsWith("${unmangled.kotlinName}-") &&
+      isKotlinClass(other.declaringClass) &&
+      unmangleValueClassMethodName(other)?.displayName == unmangled.displayName
+  }
+
+  private fun isKotlinClass(clazz: Class<*>): Boolean {
+    return clazz.declaredAnnotations.any { it.annotationClass.java.name == "kotlin.Metadata" }
+  }
+
+  private class UnmangledMethodName(val kotlinName: String, val displayName: String)
+
+  private val VALUE_CLASS_MANGLING_SUFFIX_REGEX = Regex("^-[A-Za-z0-9_-]{7}(\\$.+)?$")
 
   private class GetJavaExecutableFailureException : RuntimeException()
 }

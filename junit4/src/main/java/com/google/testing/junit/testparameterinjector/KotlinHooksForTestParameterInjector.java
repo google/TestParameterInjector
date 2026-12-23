@@ -20,6 +20,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.testing.junit.testparameterinjector.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.List;
 import javax.annotation.Nullable;
 
@@ -90,4 +91,14 @@ interface KotlinHooksForTestParameterInjector {
    */
   @Nullable
   Object adaptFieldValueForJvmSet(Field field, @Nullable Object value);
+
+  /**
+   * Returns the method name to display in JUnit test names and messages for {@code method} when run
+   * as part of {@code testClass}.
+   *
+   * <p>Strips the {@code -<7-char-hash>} mangling suffix appended by {@code kotlinc} for methods
+   * taking {@code @JvmInline value class} parameters, unless doing so would collide with another
+   * test method in {@code testClass}.
+   */
+  String getDisplayMethodName(Method method, Class<?> testClass);
 }

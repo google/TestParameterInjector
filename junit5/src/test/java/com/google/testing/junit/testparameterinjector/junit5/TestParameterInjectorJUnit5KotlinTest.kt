@@ -204,17 +204,87 @@ class TestParameterInjectorJUnit5KotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("testString-Ebx4h0g[a]", "a")
-        .put("testString-Ebx4h0g[b]", "b")
-        .put("testMixed-idXy_f8[width=1,height=1.0]", "1:1.0")
-        .put("testMixed-idXy_f8[width=1,height=5.5]", "1:5.5")
-        .put("testMixed-idXy_f8[width=8,height=1.0]", "8:1.0")
-        .put("testMixed-idXy_f8[width=8,height=5.5]", "8:5.5")
-        .put("testEnum_all-XIxCwdc[RED]", "RED")
-        .put("testEnum_all-XIxCwdc[BLUE]", "BLUE")
-        .put("testEnum_all-XIxCwdc[GREEN]", "GREEN")
-        .put("testEnum_selection-XIxCwdc[RED]", "RED")
-        .put("testEnum_selection-XIxCwdc[GREEN]", "GREEN")
+        .put("testString[a]", "a")
+        .put("testString[b]", "b")
+        .put("testMixed[width=1,height=1.0]", "1:1.0")
+        .put("testMixed[width=1,height=5.5]", "1:5.5")
+        .put("testMixed[width=8,height=1.0]", "8:1.0")
+        .put("testMixed[width=8,height=5.5]", "8:5.5")
+        .put("testEnum_all[RED]", "RED")
+        .put("testEnum_all[BLUE]", "BLUE")
+        .put("testEnum_all[GREEN]", "GREEN")
+        .put("testEnum_selection[RED]", "RED")
+        .put("testEnum_selection[GREEN]", "GREEN")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal open class TestParameter_MethodParam_WithHyphensAndOverloadedValueClasses :
+    SuccessfulTestCaseBase() {
+    @TestParameterInjectorTest
+    fun `return-NYC-9TH-feature`(@TestParameter("a") param: String) {
+      storeTestParametersForThisTest(param)
+    }
+
+    @TestParameterInjectorTest
+    fun `value-NYC-9TH-feature`(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest(param.onlyValue)
+    }
+
+    @TestParameterInjectorTest
+    @JvmName("custom-name")
+    fun testWithHyphenJvmName(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest(param.onlyValue)
+    }
+
+    @TestParameterInjectorTest
+    fun testOverloaded(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest("string:${param.onlyValue}")
+    }
+
+    @TestParameterInjectorTest
+    fun testOverloaded(@TestParameter("RED") param: ColorValueClass) {
+      storeTestParametersForThisTest("color:${param.onlyValue}")
+    }
+
+    @TestParameterInjectorTest
+    protected fun testProtectedUnique(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest(param.onlyValue)
+    }
+
+    @TestParameterInjectorTest
+    protected fun testProtectedOverloaded(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest("string:${param.onlyValue}")
+    }
+
+    @TestParameterInjectorTest
+    protected fun testProtectedOverloaded(@TestParameter("RED") param: ColorValueClass) {
+      storeTestParametersForThisTest("color:${param.onlyValue}")
+    }
+
+    @TestParameterInjectorTest
+    fun testPublicAndProtected(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest("valueClass:${param.onlyValue}")
+    }
+
+    @TestParameterInjectorTest
+    protected fun testPublicAndProtected(@TestParameter("a") param: String) {
+      storeTestParametersForThisTest("plain:$param")
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("return-NYC-9TH-feature[a]", "a")
+        .put("value-NYC-9TH-feature[a]", "a")
+        .put("custom-name[a]", "a")
+        .put("testOverloaded-Ebx4h0g[a]", "string:a")
+        .put("testOverloaded-XIxCwdc[RED]", "color:RED")
+        .put("testProtectedUnique[a]", "a")
+        .put("testProtectedOverloaded-Ebx4h0g[a]", "string:a")
+        .put("testProtectedOverloaded-XIxCwdc[RED]", "color:RED")
+        .put("testPublicAndProtected-Ebx4h0g[a]", "valueClass:a")
+        .put("testPublicAndProtected[a]", "plain:a")
         .buildOrThrow()
     }
   }
@@ -796,8 +866,8 @@ class TestParameterInjectorJUnit5KotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("test-idXy_f8[{width: 3, height: 8}]", "3:8.0")
-        .put("test-idXy_f8[{width: 5, height: 2.5}]", "5:2.5")
+        .put("test[{width: 3, height: 8}]", "3:8.0")
+        .put("test[{width: 5, height: 2.5}]", "5:2.5")
         .buildOrThrow()
     }
   }

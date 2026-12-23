@@ -20,13 +20,18 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.TruthJUnit.assume
 import com.google.testing.junit.testparameterinjector.SharedTestUtilitiesJUnit4.SuccessfulTestCaseBase
 import com.google.testing.junit.testparameterinjector.TestParameters.TestParametersValues
+import java.lang.reflect.Modifier
 import java.util.Arrays
 import kotlin.annotation.AnnotationRetention.RUNTIME
 import kotlin.annotation.AnnotationTarget.CLASS
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import org.junit.AfterClass
 import org.junit.Assert.assertThrows
+import org.junit.BeforeClass
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import org.junit.runners.Parameterized.Parameters
@@ -106,18 +111,283 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("testString-HMW45e8[a]", "a")
-        .put("testString-HMW45e8[b]", "b")
-        .put("testEnum_selection-fiSAjMM[RED]", "RED")
-        .put("testEnum_selection-fiSAjMM[GREEN]", "GREEN")
-        .put("testEnum_all-fiSAjMM[RED]", "RED")
-        .put("testEnum_all-fiSAjMM[BLUE]", "BLUE")
-        .put("testEnum_all-fiSAjMM[GREEN]", "GREEN")
-        .put("testMixed-lvZ97mM[width=1,height=1.0]", "1:1.0")
-        .put("testMixed-lvZ97mM[width=1,height=5.5]", "1:5.5")
-        .put("testMixed-lvZ97mM[width=8,height=1.0]", "8:1.0")
-        .put("testMixed-lvZ97mM[width=8,height=5.5]", "8:5.5")
+        .put("testString[a]", "a")
+        .put("testString[b]", "b")
+        .put("testEnum_selection[RED]", "RED")
+        .put("testEnum_selection[GREEN]", "GREEN")
+        .put("testEnum_all[RED]", "RED")
+        .put("testEnum_all[BLUE]", "BLUE")
+        .put("testEnum_all[GREEN]", "GREEN")
+        .put("testMixed[width=1,height=1.0]", "1:1.0")
+        .put("testMixed[width=1,height=5.5]", "1:5.5")
+        .put("testMixed[width=8,height=1.0]", "8:1.0")
+        .put("testMixed[width=8,height=5.5]", "8:5.5")
         .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_MethodParam_WithHyphensAndJvmName : SuccessfulTestCaseBase() {
+    @Test
+    fun `return-NYC-9TH-feature`(@TestParameter("a") param: String) {
+      storeTestParametersForThisTest(param)
+    }
+
+    @Test
+    fun `test-1234567`(@TestParameter("a") param: String) {
+      storeTestParametersForThisTest(param)
+    }
+
+    @Test
+    fun `duration-NYC-9TH-feature`(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds)
+    ) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    @Test
+    @JvmName("customName")
+    fun testWithJvmName(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds)
+    ) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    @Test
+    @JvmName("custom-name")
+    fun testWithHyphenJvmName(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds)
+    ) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    @Test
+    fun testWithSameNamedHelper(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds)
+    ) {
+      storeTestParametersForThisTest(testWithSameNamedHelper(duration.toString()))
+    }
+
+    private fun testWithSameNamedHelper(label: String): String = label
+
+    @Suppress("unused") fun testWithSameNamedHelper(count: Int): Int = count
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("return-NYC-9TH-feature[a]", "a")
+        .put("test-1234567[a]", "a")
+        .put("duration-NYC-9TH-feature[1s]", "1s")
+        .put("customName[1s]", "1s")
+        .put("custom-name[1s]", "1s")
+        .put("testWithSameNamedHelper[1s]", "1s")
+        .buildOrThrow()
+    }
+  }
+
+  internal open class ProtectedOverloadMethodHolder {
+    @Test
+    protected fun testProtectedUnique(@Suppress("UNUSED_PARAMETER") param: StringValueClass) {}
+
+    @Test
+    protected fun testProtectedOverloaded(@Suppress("UNUSED_PARAMETER") param: StringValueClass) {}
+
+    @Test
+    protected fun testProtectedOverloaded(@Suppress("UNUSED_PARAMETER") param: IntValueClass) {}
+
+    @Test fun testPublicAndProtected(@Suppress("UNUSED_PARAMETER") param: StringValueClass) {}
+
+    @Test protected fun testPublicAndProtected(@Suppress("UNUSED_PARAMETER") param: String) {}
+
+    @Test
+    fun testWithPrivateAnnotatedHelper(@Suppress("UNUSED_PARAMETER") param: StringValueClass) {}
+
+    @Test
+    @Suppress("unused", "UNUSED_PARAMETER")
+    private fun testWithPrivateAnnotatedHelper(param: String) {}
+  }
+
+  @RunAsTest
+  internal class TestParameter_MethodParam_WithOverloadedValueClasses : SuccessfulTestCaseBase() {
+    @Test
+    fun testOverloadedValueClasses(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest("string:${param.onlyValue}")
+    }
+
+    @Test
+    fun testOverloadedValueClasses(
+      @TestParameter param: IntValueClass = KotlinTestParameters.testValues(IntValueClass(1))
+    ) {
+      storeTestParametersForThisTest("int:${param.onlyValue}")
+    }
+
+    @Test
+    fun testOverloadedMixed(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest("valueClass:${param.onlyValue}")
+    }
+
+    @Test
+    fun testOverloadedMixed(@TestParameter("a") param: String) {
+      storeTestParametersForThisTest("plain:$param")
+    }
+
+    @Test
+    fun testUniqueValueClass(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds)
+    ) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    @Test
+    fun testProtectedOverloadDisplayNames() {
+      val holderClass = ProtectedOverloadMethodHolder::class.java
+      val displayNames =
+        holderClass.declaredMethods
+          .filter { !it.isSynthetic && !it.isBridge && !Modifier.isPrivate(it.modifiers) }
+          .map { method ->
+            TestInfo.createWithoutParameters(method, holderClass, ImmutableList.of()).name
+          }
+      assertThat(displayNames)
+        .containsExactly(
+          "testProtectedUnique",
+          "testProtectedOverloaded-HMW45e8",
+          "testProtectedOverloaded-5GmyPWE",
+          "testPublicAndProtected-HMW45e8",
+          "testPublicAndProtected",
+          "testWithPrivateAnnotatedHelper",
+        )
+      storeTestParametersForThisTest()
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testOverloadedValueClasses-HMW45e8[a]", "string:a")
+        .put("testOverloadedValueClasses-5GmyPWE[IntValueClass(onlyValue=1)]", "int:1")
+        .put("testOverloadedMixed-HMW45e8[a]", "valueClass:a")
+        .put("testOverloadedMixed[a]", "plain:a")
+        .put("testUniqueValueClass[1s]", "1s")
+        .put("testProtectedOverloadDisplayNames", "")
+        .buildOrThrow()
+    }
+  }
+
+  internal abstract class BaseWithValueClassTestMethods : SuccessfulTestCaseBase() {
+    @Test
+    fun testInherited(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds)
+    ) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    @Test
+    open fun testOverridden(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds)
+    ) {
+      storeTestParametersForThisTest("base:$duration")
+    }
+
+    @Test
+    fun testInheritedOverload(@TestParameter("a") param: StringValueClass) {
+      storeTestParametersForThisTest("base:${param.onlyValue}")
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_MethodParam_WithInheritedValueClasses :
+    BaseWithValueClassTestMethods() {
+    @Test
+    override fun testOverridden(@TestParameter duration: Duration) {
+      storeTestParametersForThisTest("sub:$duration")
+    }
+
+    @Test
+    fun testInheritedOverload(@TestParameter("a") param: String) {
+      storeTestParametersForThisTest("sub:$param")
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testInherited[1s]", "1s")
+        .put("testOverridden[1s]", "sub:1s")
+        .put("testInheritedOverload-HMW45e8[a]", "base:a")
+        .put("testInheritedOverload[a]", "sub:a")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_MethodParam_WithInternalValueClass {
+    @get:Rule val testName = TestName()
+
+    @Test
+    internal fun testInternalDuration(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds, 2.seconds)
+    ) {
+      assertThat(testName.methodName).startsWith("testInternalDuration\$")
+      assertThat(testName.methodName).doesNotContain("-LRDsOJo")
+      assertThat(testName.methodName).endsWith("[$duration]")
+      recordedCases.add("unique:$duration")
+    }
+
+    @Test
+    internal fun testInternalOverload(
+      @TestParameter duration: Duration = KotlinTestParameters.testValues(1.seconds)
+    ) {
+      assertThat(testName.methodName).startsWith("testInternalOverload-LRDsOJo\$")
+      assertThat(testName.methodName).endsWith("[$duration]")
+      recordedCases.add("overload:$duration")
+    }
+
+    @Test
+    internal fun testInternalOverload(
+      @TestParameter label: String = KotlinTestParameters.testValues("a")
+    ) {
+      assertThat(testName.methodName).startsWith("testInternalOverload\$")
+      assertThat(testName.methodName).endsWith("[$label]")
+      recordedCases.add("overload:$label")
+    }
+
+    companion object {
+      private val recordedCases = mutableListOf<String>()
+
+      @BeforeClass
+      @JvmStatic
+      fun reset() {
+        recordedCases.clear()
+      }
+
+      @AfterClass
+      @JvmStatic
+      fun verifyAllRan() {
+        assertThat(recordedCases)
+          .containsExactly("unique:1s", "unique:2s", "overload:1s", "overload:a")
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class TestParameter_MethodParam_WithValueClass_MaxLengthBoundary :
+    SuccessfulTestCaseBase() {
+    @Test
+    fun test(
+      @TestParameter
+      duration: Duration =
+        KotlinTestParameters.namedTestValues(
+          // "test[" (5) + 194 chars + "]" (1) == 200 (MAX_TEST_NAME_LENGTH); would exceed 200 if
+          // the -LRDsOJo suffix were still included.
+          LONG_PARAM_NAME to 1.seconds
+        )
+    ) {
+      storeTestParametersForThisTest(duration)
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[$LONG_PARAM_NAME]", "1s")
+        .buildOrThrow()
+    }
+
+    companion object {
+      private val LONG_PARAM_NAME = "a".repeat(194)
     }
   }
 
@@ -597,10 +867,10 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("test-LRDsOJo[1s,1s]", "1s:1s")
-        .put("test-LRDsOJo[1s,2s]", "1s:2s")
-        .put("test-LRDsOJo[2s,2s]", "2s:2s")
-        .put("test-LRDsOJo[2s,3s]", "2s:3s")
+        .put("test[1s,1s]", "1s:1s")
+        .put("test[1s,2s]", "1s:2s")
+        .put("test[2s,2s]", "2s:2s")
+        .put("test[2s,3s]", "2s:3s")
         .buildOrThrow()
     }
 
@@ -678,8 +948,8 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("testDuration-LRDsOJo[1s]", "1s")
-        .put("testDuration-LRDsOJo[2s]", "2s")
+        .put("testDuration[1s]", "1s")
+        .put("testDuration[2s]", "2s")
         .buildOrThrow()
     }
 
@@ -719,12 +989,12 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("testDuration-LRDsOJo[1s]", "1s")
-        .put("testDuration-LRDsOJo[2s]", "2s")
-        .put("testUInt-WZ4Q5Ns[0]", "0")
-        .put("testUInt-WZ4Q5Ns[4294967295]", "4294967295")
-        .put("testNamedDuration-LRDsOJo[short]", "1s")
-        .put("testNamedDuration-LRDsOJo[long]", "10s")
+        .put("testDuration[1s]", "1s")
+        .put("testDuration[2s]", "2s")
+        .put("testUInt[0]", "0")
+        .put("testUInt[4294967295]", "4294967295")
+        .put("testNamedDuration[short]", "1s")
+        .put("testNamedDuration[long]", "10s")
         .buildOrThrow()
     }
   }
@@ -782,31 +1052,19 @@ class TestParameterInjectorKotlinTest {
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
         .put(
-          "testReferenceBacked-12DEdok[StringValueClass(onlyValue=a),ColorValueClass(onlyValue=RED)]",
+          "testReferenceBacked[StringValueClass(onlyValue=a),ColorValueClass(onlyValue=RED)]",
           "a:RED",
         )
         .put(
-          "testReferenceBacked-12DEdok[StringValueClass(onlyValue=b),ColorValueClass(onlyValue=RED)]",
+          "testReferenceBacked[StringValueClass(onlyValue=b),ColorValueClass(onlyValue=RED)]",
           "b:RED",
         )
-        .put("testNamedDoubleValueClass-wsPAkKI[low]", "1.0")
-        .put("testNamedDoubleValueClass-wsPAkKI[high]", "5.5")
-        .put(
-          "testNestedValueClass-ZU7amGc[NestedIntValueClass(inner=IntValueClass(onlyValue=1))]",
-          "1",
-        )
-        .put(
-          "testNestedValueClass-ZU7amGc[NestedIntValueClass(inner=IntValueClass(onlyValue=2))]",
-          "2",
-        )
-        .put(
-          "testPrivatePropertyValueClass-fL8sP5M[PrivatePropertyIntValueClass(onlyValue=7)]",
-          "7",
-        )
-        .put(
-          "testPrivatePropertyValueClass-fL8sP5M[PrivatePropertyIntValueClass(onlyValue=8)]",
-          "8",
-        )
+        .put("testNamedDoubleValueClass[low]", "1.0")
+        .put("testNamedDoubleValueClass[high]", "5.5")
+        .put("testNestedValueClass[NestedIntValueClass(inner=IntValueClass(onlyValue=1))]", "1")
+        .put("testNestedValueClass[NestedIntValueClass(inner=IntValueClass(onlyValue=2))]", "2")
+        .put("testPrivatePropertyValueClass[PrivatePropertyIntValueClass(onlyValue=7)]", "7")
+        .put("testPrivatePropertyValueClass[PrivatePropertyIntValueClass(onlyValue=8)]", "8")
         .buildOrThrow()
     }
   }
@@ -851,35 +1109,32 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("testNullableValueClasses-Iq66gd4[1s,StringValueClass(onlyValue=a)]", "1s:a")
-        .put("testNullableValueClasses-Iq66gd4[1s,text=null]", "1s:null")
+        .put("testNullableValueClasses[1s,StringValueClass(onlyValue=a)]", "1s:a")
+        .put("testNullableValueClasses[1s,text=null]", "1s:null")
+        .put("testNullableValueClasses[duration=null,StringValueClass(onlyValue=a)]", "null:a")
+        .put("testNullableValueClasses[duration=null,text=null]", "null:null")
         .put(
-          "testNullableValueClasses-Iq66gd4[duration=null,StringValueClass(onlyValue=a)]",
-          "null:a",
-        )
-        .put("testNullableValueClasses-Iq66gd4[duration=null,text=null]", "null:null")
-        .put(
-          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=a),NullableStringValueClass(onlyValue=b)]",
+          "testValueClassWrappingNullable[NullableStringValueClass(onlyValue=a),NullableStringValueClass(onlyValue=b)]",
           "a:wrapped(b)",
         )
         .put(
-          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=a),NullableStringValueClass(onlyValue=null)]",
+          "testValueClassWrappingNullable[NullableStringValueClass(onlyValue=a),NullableStringValueClass(onlyValue=null)]",
           "a:wrapped(null)",
         )
         .put(
-          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=a),nullableParam=null]",
+          "testValueClassWrappingNullable[NullableStringValueClass(onlyValue=a),nullableParam=null]",
           "a:null-wrapper",
         )
         .put(
-          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=null),NullableStringValueClass(onlyValue=b)]",
+          "testValueClassWrappingNullable[NullableStringValueClass(onlyValue=null),NullableStringValueClass(onlyValue=b)]",
           "null:wrapped(b)",
         )
         .put(
-          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=null),NullableStringValueClass(onlyValue=null)]",
+          "testValueClassWrappingNullable[NullableStringValueClass(onlyValue=null),NullableStringValueClass(onlyValue=null)]",
           "null:wrapped(null)",
         )
         .put(
-          "testValueClassWrappingNullable-yZdLaxQ[NullableStringValueClass(onlyValue=null),nullableParam=null]",
+          "testValueClassWrappingNullable[NullableStringValueClass(onlyValue=null),nullableParam=null]",
           "null:null-wrapper",
         )
         .buildOrThrow()
@@ -911,8 +1166,8 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("testGenericValueClass-vq5eRQ0[ok,GenericValueClass(value=1s)]", "hello:1s")
-        .put("testGenericValueClass-vq5eRQ0[err,GenericValueClass(value=1s)]", "boom:1s")
+        .put("testGenericValueClass[ok,GenericValueClass(value=1s)]", "hello:1s")
+        .put("testGenericValueClass[err,GenericValueClass(value=1s)]", "boom:1s")
         .buildOrThrow()
     }
   }
@@ -944,11 +1199,11 @@ class TestParameterInjectorKotlinTest {
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
         .put(
-          "testValueClassImplementingInterface-nN-gqPQ[InterfaceValueClass(inner=InterfaceImpl(x)),InterfaceValueClass(inner=InterfaceImpl(y)),1s]",
+          "testValueClassImplementingInterface[InterfaceValueClass(inner=InterfaceImpl(x)),InterfaceValueClass(inner=InterfaceImpl(y)),1s]",
           "InterfaceImpl:wrapped(impl(x)):InterfaceValueClass:wrapped(impl(y)):Duration:1s",
         )
         .put(
-          "testValueClassImplementingInterface-nN-gqPQ[InterfaceValueClass(inner=InterfaceImpl(x)),InterfaceValueClass(inner=InterfaceImpl(y)),str]",
+          "testValueClassImplementingInterface[InterfaceValueClass(inner=InterfaceImpl(x)),InterfaceValueClass(inner=InterfaceImpl(y)),str]",
           "InterfaceImpl:wrapped(impl(x)):InterfaceValueClass:wrapped(impl(y)):String:str",
         )
         .buildOrThrow()
@@ -1011,31 +1266,28 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("testDependingOnEarlierValueClassParam-QTBD994[1s,1s]", "1s:1s")
-        .put("testDependingOnEarlierValueClassParam-QTBD994[1s,2s]", "1s:2s")
-        .put("testDependingOnEarlierValueClassParam-QTBD994[2s,2s]", "2s:2s")
-        .put("testDependingOnEarlierValueClassParam-QTBD994[2s,3s]", "2s:3s")
-        .put("testDefaultBeforeImplicitValueClassParam-Q17sYTA[width=1,enabled=false]", "1:false")
-        .put("testDefaultBeforeImplicitValueClassParam-Q17sYTA[width=1,enabled=true]", "1:true")
-        .put("testDefaultBeforeImplicitValueClassParam-Q17sYTA[width=2,enabled=false]", "2:false")
-        .put("testDefaultBeforeImplicitValueClassParam-Q17sYTA[width=2,enabled=true]", "2:true")
-        .put("testDependingOnStringParsedValueClassParam--X25c9I[a,a_1]", "a:a_1")
-        .put("testDependingOnStringParsedValueClassParam--X25c9I[a,a_2]", "a:a_2")
-        .put("testDependingOnStringParsedValueClassParam--X25c9I[b,b_1]", "b:b_1")
-        .put("testDependingOnStringParsedValueClassParam--X25c9I[b,b_2]", "b:b_2")
+        .put("testDependingOnEarlierValueClassParam[1s,1s]", "1s:1s")
+        .put("testDependingOnEarlierValueClassParam[1s,2s]", "1s:2s")
+        .put("testDependingOnEarlierValueClassParam[2s,2s]", "2s:2s")
+        .put("testDependingOnEarlierValueClassParam[2s,3s]", "2s:3s")
+        .put("testDefaultBeforeImplicitValueClassParam[width=1,enabled=false]", "1:false")
+        .put("testDefaultBeforeImplicitValueClassParam[width=1,enabled=true]", "1:true")
+        .put("testDefaultBeforeImplicitValueClassParam[width=2,enabled=false]", "2:false")
+        .put("testDefaultBeforeImplicitValueClassParam[width=2,enabled=true]", "2:true")
+        .put("testDependingOnStringParsedValueClassParam[a,a_1]", "a:a_1")
+        .put("testDependingOnStringParsedValueClassParam[a,a_2]", "a:a_2")
+        .put("testDependingOnStringParsedValueClassParam[b,b_1]", "b:b_1")
+        .put("testDependingOnStringParsedValueClassParam[b,b_2]", "b:b_2")
         .put(
-          "testDependingOnNullableUnboxedValueClassParam-SqYmJp0[StringValueClass(onlyValue=a),a_1]",
+          "testDependingOnNullableUnboxedValueClassParam[StringValueClass(onlyValue=a),a_1]",
           "a:a_1",
         )
+        .put("testDependingOnNullableUnboxedValueClassParam[prefix=null,was_null]", "null:was_null")
         .put(
-          "testDependingOnNullableUnboxedValueClassParam-SqYmJp0[prefix=null,was_null]",
-          "null:was_null",
-        )
-        .put(
-          "testDependingOnStringParsedNullableWrapperValueClassParam-TI4poPo[prefix=null,wrapped_null]",
+          "testDependingOnStringParsedNullableWrapperValueClassParam[prefix=null,wrapped_null]",
           "null:wrapped_null",
         )
-        .put("testDependingOnStringParsedNullableWrapperValueClassParam-TI4poPo[a,a_1]", "a:a_1")
+        .put("testDependingOnStringParsedNullableWrapperValueClassParam[a,a_1]", "a:a_1")
         .buildOrThrow()
     }
   }
@@ -1068,8 +1320,8 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("test-lvZ97mM[{width: 3, height: 8}]", "3:8.0")
-        .put("test-lvZ97mM[{width: 5, height: 2.5}]", "5:2.5")
+        .put("test[{width: 3, height: 8}]", "3:8.0")
+        .put("test[{width: 5, height: 2.5}]", "5:2.5")
         .buildOrThrow()
     }
   }
@@ -1095,8 +1347,8 @@ class TestParameterInjectorKotlinTest {
 
     override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
       return ImmutableMap.builder<String, String>()
-        .put("test-H9xcsRo[ok]", "1s:a:c:hello")
-        .put("test-H9xcsRo[err]", "2s:b:null:boom")
+        .put("test[ok]", "1s:a:c:hello")
+        .put("test[err]", "2s:b:null:boom")
         .buildOrThrow()
     }
 
