@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.Extension;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
@@ -53,7 +54,9 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
     validateTestMethodAndConstructor(extensionContext);
     List<TestInfo> testInfos =
         testMethodProcessors.calculateTestInfos(
-            extensionContext.getRequiredTestMethod(), extensionContext.getRequiredTestClass());
+            extensionContext.getRequiredTestMethod(),
+            extensionContext.getRequiredTestClass(),
+            enclosingTestClassesOuterToInner(extensionContext));
 
     return testInfos.stream().map(CustomInvocationContext::of);
   }
@@ -144,7 +147,8 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
       return ImmutableList.of(new CustomAdditionalExtension());
     }
 
-    class CustomAdditionalExtension implements ParameterResolver, TestInstancePostProcessor {
+    class CustomAdditionalExtension
+        implements ParameterResolver, TestInstancePostProcessor, BeforeEachCallback {
 
       @Override
       public boolean supportsParameter(
@@ -175,6 +179,23 @@ class TestParameterInjectorExtension implements TestTemplateInvocationContextPro
       public void postProcessTestInstance(Object testInstance, ExtensionContext extensionContext)
           throws Exception {
         testMethodProcessors.postProcessTestInstance(testInstance, testInfo());
+      }
+
+      @Override
+      public void beforeEach(ExtensionContext extensionContext) throws Exception {
+        ImmutableList<Class<?>> enclosingClasses = testInfo().getEnclosingTestClasses();
+        List<Object> enclosingInstances =
+            extensionContext.getRequiredTestInstances().getEnclosingInstances();
+        checkState(
+            enclosingInstances.size() == enclosingClasses.size(),
+            "Expected %s enclosing instances for %s, but found %s",
+            enclosingClasses.size(),
+            testInfo().getTestClass().getSimpleName(),
+            enclosingInstances.size());
+        for (int i = 0; i < enclosingClasses.size(); i++) {
+          testMethodProcessors.postProcessEnclosingTestInstance(
+              enclosingInstances.get(i), enclosingClasses.get(i), testInfo());
+        }
       }
     }
   }

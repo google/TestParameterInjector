@@ -432,6 +432,211 @@ class TestParameterInjectorJUnit5Test {
   }
 
   @RunAsTest
+  static class NestedCases_WithOuterClassTestParameterFields extends SuccessfulTestCaseBase {
+    @TestParameter boolean outerFlag;
+    private boolean outerFlagInBeforeEach;
+
+    @BeforeEach
+    void captureOuterFlag() {
+      outerFlagInBeforeEach = outerFlag;
+    }
+
+    @Nested
+    class WithNoOwnParameters {
+      @TestParameterInjectorTest
+      void outerFieldOnly() {
+        storeTestParametersForThisTest(outerFlag, outerFlagInBeforeEach);
+      }
+    }
+
+    @Nested
+    class WithOwnFieldAndConstructorParam {
+      private final String innerConstr;
+
+      @TestParameter({"a", "b"})
+      String innerField;
+
+      WithOwnFieldAndConstructorParam(@TestParameter({"x", "y"}) String innerConstr) {
+        this.innerConstr = innerConstr;
+      }
+
+      @TestParameterInjectorTest
+      void combined(@TestParameter({"1"}) int methodParam) {
+        storeTestParametersForThisTest(outerFlag, innerField, innerConstr, methodParam);
+      }
+    }
+
+    @Nested
+    class WithSameNamedField {
+      @TestParameter boolean outerFlag;
+
+      @TestParameterInjectorTest
+      void sameFieldName() {
+        storeTestParametersForThisTest(
+            NestedCases_WithOuterClassTestParameterFields.this.outerFlag, this.outerFlag);
+      }
+    }
+
+    @Nested
+    class Middle {
+      @TestParameter({"m1", "m2"})
+      String middleField;
+
+      @Nested
+      class Inner {
+        @TestParameter({"i1"})
+        String innerField;
+
+        @TestParameterInjectorTest
+        void multiLevel() {
+          storeTestParametersForThisTest(outerFlag, middleField, innerField);
+        }
+      }
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("outerFieldOnly[outerFlag=false]", "false:false")
+          .put("outerFieldOnly[outerFlag=true]", "true:true")
+          .put("combined[outerFlag=false,a,x,methodParam=1]", "false:a:x:1")
+          .put("combined[outerFlag=false,a,y,methodParam=1]", "false:a:y:1")
+          .put("combined[outerFlag=false,b,x,methodParam=1]", "false:b:x:1")
+          .put("combined[outerFlag=false,b,y,methodParam=1]", "false:b:y:1")
+          .put("combined[outerFlag=true,a,x,methodParam=1]", "true:a:x:1")
+          .put("combined[outerFlag=true,a,y,methodParam=1]", "true:a:y:1")
+          .put("combined[outerFlag=true,b,x,methodParam=1]", "true:b:x:1")
+          .put("combined[outerFlag=true,b,y,methodParam=1]", "true:b:y:1")
+          .put("sameFieldName[outerFlag=false,outerFlag=false]", "false:false")
+          .put("sameFieldName[outerFlag=false,outerFlag=true]", "false:true")
+          .put("sameFieldName[outerFlag=true,outerFlag=false]", "true:false")
+          .put("sameFieldName[outerFlag=true,outerFlag=true]", "true:true")
+          .put("multiLevel[outerFlag=false,m1,i1]", "false:m1:i1")
+          .put("multiLevel[outerFlag=false,m2,i1]", "false:m2:i1")
+          .put("multiLevel[outerFlag=true,m1,i1]", "true:m1:i1")
+          .put("multiLevel[outerFlag=true,m2,i1]", "true:m2:i1")
+          .build();
+    }
+  }
+
+  @RunAsTest
+  static class NestedCases_WithInheritedOuterClassTestParameterField
+      extends BaseClassWithTestParameterField {
+    @Nested
+    class Inner {
+      @TestParameterInjectorTest
+      void testInheritedOuterField() {
+        storeTestParametersForThisTest(fieldInBase);
+      }
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("testInheritedOuterField[ONE]", "ONE")
+          .put("testInheritedOuterField[TWO]", "TWO")
+          .put("testInheritedOuterField[THREE]", "THREE")
+          .build();
+    }
+  }
+
+  abstract static class BaseClassWithNestedTest extends SuccessfulTestCaseBase {
+    @TestParameter boolean baseFlag;
+    private boolean baseFlagInBeforeEach;
+
+    String subclassTag() {
+      return "";
+    }
+
+    @BeforeEach
+    void captureBaseFlag() {
+      baseFlagInBeforeEach = baseFlag;
+    }
+
+    @Nested
+    class Inner {
+      @TestParameterInjectorTest
+      void testBaseOuterField() {
+        storeTestParametersForThisTest(baseFlag, baseFlagInBeforeEach, subclassTag());
+      }
+    }
+  }
+
+  abstract static class StaticBaseWithNestedTest {
+    @TestParameter boolean sharedFlag;
+
+    abstract void recordSharedFlag(boolean value);
+
+    @Nested
+    class Inner {
+      @TestParameterInjectorTest
+      void testSharedBaseField() {
+        recordSharedFlag(sharedFlag);
+      }
+    }
+  }
+
+  @RunAsTest
+  static class NestedCases_WithNestedClassInBaseOuterClass extends BaseClassWithNestedTest {
+    @TestParameter({"s1", "s2"})
+    String subFlag;
+
+    @Override
+    String subclassTag() {
+      return subFlag;
+    }
+
+    @Nested
+    class ConcreteNestedExtendingStaticBase extends StaticBaseWithNestedTest {
+      @TestParameter({"m1"})
+      String midFlag;
+
+      @Override
+      void recordSharedFlag(boolean value) {
+        storeTestParametersForThisTest(baseFlag, subFlag, midFlag, value);
+      }
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("testBaseOuterField[s1,baseFlag=false]", "false:false:s1")
+          .put("testBaseOuterField[s1,baseFlag=true]", "true:true:s1")
+          .put("testBaseOuterField[s2,baseFlag=false]", "false:false:s2")
+          .put("testBaseOuterField[s2,baseFlag=true]", "true:true:s2")
+          .put("testSharedBaseField[s1,baseFlag=false,m1,sharedFlag=false]", "false:s1:m1:false")
+          .put("testSharedBaseField[s1,baseFlag=false,m1,sharedFlag=true]", "false:s1:m1:true")
+          .put("testSharedBaseField[s1,baseFlag=true,m1,sharedFlag=false]", "true:s1:m1:false")
+          .put("testSharedBaseField[s1,baseFlag=true,m1,sharedFlag=true]", "true:s1:m1:true")
+          .put("testSharedBaseField[s2,baseFlag=false,m1,sharedFlag=false]", "false:s2:m1:false")
+          .put("testSharedBaseField[s2,baseFlag=false,m1,sharedFlag=true]", "false:s2:m1:true")
+          .put("testSharedBaseField[s2,baseFlag=true,m1,sharedFlag=false]", "true:s2:m1:false")
+          .put("testSharedBaseField[s2,baseFlag=true,m1,sharedFlag=true]", "true:s2:m1:true")
+          .build();
+    }
+  }
+
+  @RunAsTest
+  static class NestedCases_WithNestedClassInBaseOuterClass_SecondSubclass
+      extends BaseClassWithNestedTest {
+    @TestParameter({"other"})
+    String otherSubFlag;
+
+    @Override
+    String subclassTag() {
+      return otherSubFlag;
+    }
+
+    @Override
+    ImmutableMap<String, String> expectedTestNameToStringifiedParameters() {
+      return ImmutableMap.<String, String>builder()
+          .put("testBaseOuterField[other,baseFlag=false]", "false:false:other")
+          .put("testBaseOuterField[other,baseFlag=true]", "true:true:other")
+          .build();
+    }
+  }
+
+  @RunAsTest
   public static class AdvancedCases_WithValuesProvider extends SuccessfulTestCaseBase {
     private final TestEnum testEnum;
 

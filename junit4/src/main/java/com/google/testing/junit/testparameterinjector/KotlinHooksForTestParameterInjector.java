@@ -43,6 +43,12 @@ interface KotlinHooksForTestParameterInjector {
   Optional<ImmutableList<Constructor<?>>> getConstructors(
       Class<?> clazz, boolean allowNonPublicConstructor);
 
+  /**
+   * Returns all Java constructors corresponding to the Kotlin constructors of {@code clazz}
+   * (regardless of visibility), if they can be determined.
+   */
+  Optional<ImmutableList<Constructor<?>>> getAllConstructors(Class<?> clazz);
+
   /** Returns the parameter names of the given Kotlin executable, if they can be determined. */
   Optional<ImmutableList<String>> getParameterNames(JavaCompatibilityExecutable executable);
 

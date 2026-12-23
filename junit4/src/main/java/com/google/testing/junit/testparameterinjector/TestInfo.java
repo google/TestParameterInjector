@@ -62,6 +62,12 @@ abstract class TestInfo {
    */
   public abstract Class<?> getTestClass();
 
+  /**
+   * The runtime enclosing test classes from outermost to innermost. Only relevant for JUnit5
+   * {@code @Nested} test classes; empty for non-nested and JUnit4 tests.
+   */
+  abstract ImmutableList<Class<?>> getEnclosingTestClasses();
+
   // Memoized because this is called several times per test (e.g. when shortening and deduplicating
   // names and when JUnit describes the test), which adds up when there are many tests.
   @Memoized
@@ -102,6 +108,7 @@ abstract class TestInfo {
     return new AutoValue_TestInfo(
         getMethod(),
         getTestClass(),
+        getEnclosingTestClasses(),
         ImmutableList.<TestInfoParameter>builder()
             .addAll(this.getParameters())
             .addAll(parameters)
@@ -112,7 +119,8 @@ abstract class TestInfo {
   final TestInfo withExtraAnnotation(Annotation annotation) {
     ImmutableList<Annotation> newAnnotations =
         ImmutableList.<Annotation>builder().addAll(this.getAnnotations()).add(annotation).build();
-    return new AutoValue_TestInfo(getMethod(), getTestClass(), getParameters(), newAnnotations);
+    return new AutoValue_TestInfo(
+        getMethod(), getTestClass(), getEnclosingTestClasses(), getParameters(), newAnnotations);
   }
 
   /**
@@ -126,6 +134,7 @@ abstract class TestInfo {
     return new AutoValue_TestInfo(
         getMethod(),
         getTestClass(),
+        getEnclosingTestClasses(),
         FluentIterable.from(
                 ContiguousSet.create(
                     Range.closedOpen(0, getParameters().size()), DiscreteDomain.integers()))
@@ -141,13 +150,30 @@ abstract class TestInfo {
   public static TestInfo legacyCreate(
       Method method, Class<?> testClass, String name, List<Annotation> annotations) {
     return new AutoValue_TestInfo(
-        method, testClass, /* parameters= */ ImmutableList.of(), ImmutableList.copyOf(annotations));
+        method,
+        testClass,
+        /* enclosingTestClasses= */ ImmutableList.of(),
+        /* parameters= */ ImmutableList.of(),
+        ImmutableList.copyOf(annotations));
   }
 
   static TestInfo createWithoutParameters(
       Method method, Class<?> testClass, List<Annotation> annotations) {
+    return createWithoutParameters(
+        method, testClass, /* enclosingTestClasses= */ ImmutableList.of(), annotations);
+  }
+
+  static TestInfo createWithoutParameters(
+      Method method,
+      Class<?> testClass,
+      ImmutableList<Class<?>> enclosingTestClasses,
+      List<Annotation> annotations) {
     return new AutoValue_TestInfo(
-        method, testClass, /* parameters= */ ImmutableList.of(), ImmutableList.copyOf(annotations));
+        method,
+        testClass,
+        enclosingTestClasses,
+        /* parameters= */ ImmutableList.of(),
+        ImmutableList.copyOf(annotations));
   }
 
   static ImmutableList<TestInfo> shortenNamesIfNecessary(List<TestInfo> testInfos) {

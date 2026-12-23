@@ -31,6 +31,23 @@ final class TestParameterInjectorInternalUtils {
     return getOnlyConstructorInternal(testClass, /* allowNonPublicConstructor= */ true);
   }
 
+  /**
+   * Returns all declared non-synthetic constructors of {@code clazz} (or Kotlin constructors when
+   * synthetic Kotlin constructors are present).
+   */
+  static ImmutableList<Constructor<?>> getAllConstructors(Class<?> clazz) {
+    ImmutableList<Constructor<?>> constructors =
+        ImmutableList.copyOf(clazz.getDeclaredConstructors());
+    if (isKotlinClass(clazz) && hasSyntheticKotlinConstructor(constructors)) {
+      Optional<ImmutableList<Constructor<?>>> maybeKotlinConstructors =
+          KotlinHooksForTestParameterInjectorImpl.INSTANCE.getAllConstructors(clazz);
+      if (maybeKotlinConstructors.isPresent()) {
+        return maybeKotlinConstructors.get();
+      }
+    }
+    return FluentIterable.from(constructors).filter(c -> !c.isSynthetic()).toList();
+  }
+
   static void validateOnlyOneConstructor(Class<?> testClass, boolean allowNonPublicConstructor) {
     Constructor<?> unused = getOnlyConstructorInternal(testClass, allowNonPublicConstructor);
   }

@@ -102,6 +102,16 @@ private object KotlinHooksImpl : KotlinHooksForTestParameterInjector {
     }
   }
 
+  override fun getAllConstructors(clazz: Class<*>): Optional<ImmutableList<Constructor<*>>> {
+    val maybeClassConstructors =
+      classConstructorsCache.get(clazz) { computeClassConstructors(clazz) }
+    return if (maybeClassConstructors.isPresent) {
+      Optional.of(maybeClassConstructors.get().allConstructors)
+    } else {
+      Optional.absent()
+    }
+  }
+
   private fun computeClassConstructors(clazz: Class<*>): Optional<ClassConstructors> {
     return try {
       val publicConstructors = ImmutableList.builder<Constructor<*>>()

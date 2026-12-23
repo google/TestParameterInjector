@@ -59,10 +59,24 @@ final class TestMethodProcessorList {
    * this would be the TestInfo for running the test method without parameters.
    */
   public List<TestInfo> calculateTestInfos(Method testMethod, Class<?> testClass) {
+    return calculateTestInfos(
+        testMethod, testClass, /* enclosingTestClasses= */ ImmutableList.of());
+  }
+
+  /**
+   * Calculates the TestInfo instances for the given test method, including {@code @TestParameter}
+   * fields on the given runtime enclosing test classes (outer-to-inner). Only relevant for JUnit5
+   * {@code @Nested} test classes.
+   */
+  List<TestInfo> calculateTestInfos(
+      Method testMethod, Class<?> testClass, ImmutableList<Class<?>> enclosingTestClasses) {
     List<TestInfo> testInfos =
         ImmutableList.of(
             TestInfo.createWithoutParameters(
-                testMethod, testClass, ImmutableList.copyOf(testMethod.getAnnotations())));
+                testMethod,
+                testClass,
+                enclosingTestClasses,
+                ImmutableList.copyOf(testMethod.getAnnotations())));
 
     for (final TestMethodProcessor testMethodProcessor : testMethodProcessors) {
       List<TestInfo> list = new ArrayList<>();
@@ -121,6 +135,18 @@ final class TestMethodProcessorList {
   public void postProcessTestInstance(Object testInstance, TestInfo testInfo) {
     for (TestMethodProcessor testMethodProcessor : testMethodProcessors) {
       testMethodProcessor.postProcessTestInstance(testInstance, testInfo);
+    }
+  }
+
+  /**
+   * Optionally process an enclosing test instance of a JUnit5 {@code @Nested} test class right
+   * before test execution.
+   */
+  void postProcessEnclosingTestInstance(
+      Object enclosingInstance, Class<?> enclosingClass, TestInfo testInfo) {
+    for (TestMethodProcessor testMethodProcessor : testMethodProcessors) {
+      testMethodProcessor.postProcessEnclosingTestInstance(
+          enclosingInstance, enclosingClass, testInfo);
     }
   }
 

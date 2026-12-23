@@ -53,6 +53,14 @@ interface TestMethodProcessor {
    */
   void postProcessTestInstance(Object testInstance, TestInfo testInfo);
 
+  /**
+   * Optionally process an enclosing test instance of a JUnit5 {@code @Nested} test class right
+   * before test execution. {@code enclosingClass} is the runtime enclosing test class whose fields
+   * should be injected onto {@code enclosingInstance}.
+   */
+  default void postProcessEnclosingTestInstance(
+      Object enclosingInstance, Class<?> enclosingClass, TestInfo testInfo) {}
+
   /** Optionally validates the given constructor. */
   ExecutableValidationResult validateConstructor(Constructor<?> constructor);
 

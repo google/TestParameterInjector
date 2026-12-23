@@ -40,7 +40,6 @@ import com.google.common.primitives.Primitives;
 import com.google.common.reflect.TypeToken;
 import com.google.common.util.concurrent.UncheckedExecutionException;
 import com.google.testing.junit.testparameterinjector.junit5.TestInfo.TestInfoParameter;
-import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorInternalUtils.ExecutableAndTestClass;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityExecutable;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameterInjectorSharedUtils.JavaCompatibilityParameter;
 import com.google.testing.junit.testparameterinjector.junit5.TestParameterValuesProvider.Context;
@@ -66,7 +65,7 @@ import javax.annotation.Nullable;
 @SuppressWarnings("KotlinInternal")
 class TestParameterMethodProcessor implements TestMethodProcessor {
 
-  private final Cache<ExecutableAndTestClass, List<List<TestParameterValueHolder>>>
+  private final Cache<ParameterValuesCacheKey, List<List<TestParameterValueHolder>>>
       parameterValuesCache = CacheBuilder.newBuilder().maximumSize(1000).build();
   private final LoadingCache<Class<?>, ImmutableList<Method>> methodsIncludingParentsSortedCache =
       CacheBuilder.newBuilder()
@@ -97,7 +96,10 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
   @Override
   public List<TestInfo> calculateTestInfos(TestInfo originalTest) {
     List<List<TestParameterValueHolder>> parameterValuesForMethod =
-        getParameterValuesForMethod(originalTest.getMethod(), originalTest.getTestClass());
+        getParameterValuesForMethod(
+            originalTest.getMethod(),
+            originalTest.getTestClass(),
+            originalTest.getEnclosingTestClasses());
 
     if (parameterValuesForMethod.isEmpty()) {
       // This test is not parameterized
@@ -146,7 +148,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     if (constructorHasTestParameterOnEveryParameterCache.getUnchecked(constructor)) {
       TestIndexHolder testIndexHolder = testInfo.getAnnotation(TestIndexHolder.class);
       List<Object> parameters =
-          FluentIterable.from(getParameterValuesForTest(testIndexHolder, testInfo.getTestClass()))
+          FluentIterable.from(getParameterValuesForTest(testIndexHolder, testInfo))
               .filter(p -> p.origin() == Origin.CONSTRUCTOR_PARAMETER)
               .transform(TestParameterValueHolder::unwrappedValue)
               .copyInto(new ArrayList<>());
@@ -167,7 +169,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     if (methodHasTestParameterOnEveryParameterCache.getUnchecked(testMethod)) {
       TestIndexHolder testIndexHolder = testInfo.getAnnotation(TestIndexHolder.class);
       List<Object> parameters =
-          FluentIterable.from(getParameterValuesForTest(testIndexHolder, testInfo.getTestClass()))
+          FluentIterable.from(getParameterValuesForTest(testIndexHolder, testInfo))
               .filter(p -> p.origin() == Origin.METHOD_PARAMETER)
               .transform(TestParameterValueHolder::unwrappedValue)
               .copyInto(new ArrayList<>());
@@ -184,24 +186,47 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
 
   @Override
   public void postProcessTestInstance(Object testInstance, TestInfo testInfo) {
+    injectFieldValuesForClass(testInstance, testInfo.getTestClass(), testInfo);
+  }
+
+  @Override
+  public void postProcessEnclosingTestInstance(
+      Object enclosingInstance, Class<?> enclosingClass, TestInfo testInfo) {
+    injectFieldValuesForClass(enclosingInstance, enclosingClass, testInfo);
+  }
+
+  private void injectFieldValuesForClass(
+      Object testInstance, Class<?> fieldOwnerClass, TestInfo testInfo) {
     TestIndexHolder testIndexHolder = testInfo.getAnnotation(TestIndexHolder.class);
     if (testIndexHolder != null) {
       injectFieldValues(
-          testInstance, getParameterValuesForTest(testIndexHolder, testInfo.getTestClass()));
+          testInstance, fieldOwnerClass, getParameterValuesForTest(testIndexHolder, testInfo));
     }
   }
 
-  /** Sets all {@link Origin#FIELD} values of the given list on the given test instance. */
+  /**
+   * Sets all {@link Origin#FIELD} values owned by {@code fieldOwnerClass} from the given list on
+   * {@code testInstance}. Ownership filtering is relevant for JUnit5 {@code @Nested} test classes,
+   * where enclosing outer class instances are injected separately from the inner test instance.
+   */
   private static void injectFieldValues(
-      Object testInstance, List<TestParameterValueHolder> parameterValues) {
+      Object testInstance,
+      Class<?> fieldOwnerClass,
+      List<TestParameterValueHolder> parameterValues) {
+    checkArgument(
+        fieldOwnerClass.isInstance(testInstance),
+        "Expected %s to be an instance of %s",
+        testInstance,
+        fieldOwnerClass.getName());
     try {
       List<TestParameterValueHolder> remainingTestParameterValuesForFieldInjection =
           FluentIterable.from(parameterValues)
-              .filter(p -> p.origin() == Origin.FIELD)
+              .filter(p ->
+                  p.origin() == Origin.FIELD && p.fieldOwnerClass().get().equals(fieldOwnerClass))
               .copyInto(new ArrayList<>());
 
       for (Field declaredField :
-          FluentIterable.from(listWithParents(testInstance.getClass()))
+          FluentIterable.from(listWithParents(fieldOwnerClass))
               .transformAndConcat(c -> Arrays.asList(c.getDeclaredFields()))
               .toList()) {
         for (TestParameterValueHolder testParameterValue :
@@ -372,7 +397,8 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
   }
 
   private List<TestParameterValueHolder> getParameterValuesForTest(
-      TestIndexHolder testIndexHolder, Class<?> testClass) {
+      TestIndexHolder testIndexHolder, TestInfo testInfo) {
+    Class<?> testClass = testInfo.getTestClass();
     verify(
         testIndexHolder.testClassName().equals(testClass.getName()),
         "The class for which the given annotation was created (%s) is not the same as the test"
@@ -381,15 +407,15 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
         testClass.getName());
     Method testMethod =
         getMethodsIncludingParentsSorted(testClass).get(testIndexHolder.methodIndex());
-    return getParameterValuesForMethod(testMethod, testClass)
+    return getParameterValuesForMethod(testMethod, testClass, testInfo.getEnclosingTestClasses())
         .get(testIndexHolder.parametersIndex());
   }
 
   private List<List<TestParameterValueHolder>> getParameterValuesForMethod(
-      Method method, Class<?> testClass) {
+      Method method, Class<?> testClass, ImmutableList<Class<?>> enclosingTestClasses) {
     try {
       return parameterValuesCache.get(
-          ExecutableAndTestClass.create(method, testClass),
+          ParameterValuesCacheKey.create(method, testClass, enclosingTestClasses),
           () -> {
             JavaCompatibilityExecutable constructorExecutable =
                 JavaCompatibilityExecutable.create(
@@ -414,7 +440,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
             // method).
             List<List<TestParameterValueHolder>> testInstanceValueCombinations =
                 cartesianCombine(
-                    Lists.cartesianProduct(getFieldValueHolders(testClass)),
+                    Lists.cartesianProduct(getFieldValueHolders(testClass, enclosingTestClasses)),
                     calculateCartesianValueCombinations(
                         constructorExecutable,
                         getAnnotationWithMetadataListWithType(constructorExecutable, testClass),
@@ -480,27 +506,47 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
   }
 
   private ImmutableList<ImmutableList<TestParameterValueHolder>> getFieldValueHolders(
-      Class<?> testClass) {
-    List<AnnotationWithMetadata> annotations =
-        FluentIterable.from(listWithParents(testClass))
-            .transformAndConcat(c -> Arrays.asList(c.getDeclaredFields()))
-            .transformAndConcat(field ->
-                maybeGetTestParameter(field.getAnnotations())
-                    .transform(annotation ->
-                        AnnotationWithMetadata.withMetadata(
-                            annotation,
-                            field.getGenericType(),
-                            Optional.of(field.getName()),
-                            GenericParameterContext.create(field, testClass)))
-                    .asSet())
-            .toList();
+      Class<?> testClass, ImmutableList<Class<?>> enclosingTestClasses) {
+    ImmutableList.Builder<ImmutableList<TestParameterValueHolder>> resultBuilder =
+        ImmutableList.builder();
+    // Relevant for JUnit5 @Nested tests, which can have @TestParameter fields on enclosing outer
+    // classes.
+    for (Class<?> enclosingClass : enclosingTestClasses) {
+      resultBuilder.addAll(getFieldValueHoldersForClass(enclosingClass));
+    }
+    resultBuilder.addAll(getFieldValueHoldersForClass(testClass));
+    return resultBuilder.build();
+  }
 
-    if (TestParameterInjectorInternalUtils.isKotlinClass(testClass)) {
-      annotations = applyKotlinDuplicateAnnotationWorkaround(annotations, testClass);
+  private static ImmutableList<ImmutableList<TestParameterValueHolder>>
+      getFieldValueHoldersForClass(Class<?> ownerClass) {
+    ImmutableList.Builder<AnnotationWithMetadata> annotationsBuilder = ImmutableList.builder();
+    for (Class<?> declaringClass : listWithParents(ownerClass)) {
+      List<AnnotationWithMetadata> classAnnotations =
+          FluentIterable.from(declaringClass.getDeclaredFields())
+              .transformAndConcat(field ->
+                  maybeGetTestParameter(field.getAnnotations())
+                      .transform(annotation ->
+                          AnnotationWithMetadata.withMetadata(
+                              annotation,
+                              field.getGenericType(),
+                              Optional.of(field.getName()),
+                              GenericParameterContext.create(field, ownerClass)))
+                      .asSet())
+              .toList();
+      if (!classAnnotations.isEmpty()
+          && TestParameterInjectorInternalUtils.isKotlinClass(declaringClass)) {
+        classAnnotations =
+            applyKotlinDuplicateAnnotationWorkaround(classAnnotations, declaringClass);
+      }
+      annotationsBuilder.addAll(classAnnotations);
     }
 
     return calculateTestParameterValueList(
-        annotations, Origin.FIELD, /* executable= */ Optional.absent());
+        annotationsBuilder.build(),
+        Origin.FIELD,
+        /* fieldOwnerClass= */ Optional.of(ownerClass),
+        /* executable= */ Optional.absent());
   }
 
   /**
@@ -520,19 +566,32 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
    * <p>For more info, see: https://github.com/google/TestParameterInjector/issues/49
    */
   private static List<AnnotationWithMetadata> applyKotlinDuplicateAnnotationWorkaround(
-      List<AnnotationWithMetadata> fieldAnnotations, Class<?> testClass) {
-    JavaCompatibilityExecutable constructorExecutable =
-        JavaCompatibilityExecutable.create(
-            TestParameterInjectorInternalUtils.getOnlyConstructor(testClass));
-
-    if (!isValidAndContainsRelevantAnnotations(constructorExecutable.getParameterAnnotations())) {
-      // Return early if there are no @TestParameter annotations on the constructor parameters. The
-      // remainder of this method can assume there are only @TestParameter-annotated parameters.
-      return fieldAnnotations;
+      List<AnnotationWithMetadata> fieldAnnotations, Class<?> declaringClass) {
+    ImmutableList.Builder<AnnotationWithMetadata> constructorAnnotationsBuilder =
+        ImmutableList.builder();
+    for (Constructor<?> constructor :
+        TestParameterInjectorInternalUtils.getAllConstructors(declaringClass)) {
+      JavaCompatibilityExecutable constructorExecutable =
+          JavaCompatibilityExecutable.create(constructor);
+      if (!containsRelevantAnnotation(constructorExecutable.getParameterAnnotations())) {
+        continue;
+      }
+      Optional<ImmutableList<String>> maybeNamesFromKotlin =
+          KotlinHooksForTestParameterInjectorImpl.INSTANCE.getParameterNames(constructorExecutable);
+      for (JavaCompatibilityParameter parameter :
+          constructorExecutable.getParametersWithFallback(maybeNamesFromKotlin)) {
+        if (parameter.getAnnotation(TestParameter.class) != null) {
+          constructorAnnotationsBuilder.add(
+              AnnotationWithMetadata.fromAnnotatedParameter(parameter, declaringClass));
+        }
+      }
     }
 
-    List<AnnotationWithMetadata> constructorAnnotations =
-        getAnnotationWithMetadataListWithType(constructorExecutable, testClass);
+    ImmutableList<AnnotationWithMetadata> constructorAnnotations =
+        constructorAnnotationsBuilder.build();
+    if (constructorAnnotations.isEmpty()) {
+      return fieldAnnotations;
+    }
 
     ImmutableList.Builder<AnnotationWithMetadata> resultBuilder = ImmutableList.builder();
     for (AnnotationWithMetadata fieldAnnotation : fieldAnnotations) {
@@ -577,7 +636,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
                       + "  - Build this test with the `-parameters` compiler option. In  Maven, you"
                       + " do this by adding <javaParameters>true</javaParameters> to the"
                       + " kotlin-maven-plugin's configuration.",
-                  testClass.getSimpleName(), fieldAnnotation.paramName().get()));
+                  declaringClass.getSimpleName(), fieldAnnotation.paramName().get()));
         }
       }
     }
@@ -589,6 +648,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       calculateTestParameterValueList(
           List<AnnotationWithMetadata> annotationWithMetadatas,
           Origin origin,
+          Optional<Class<?>> fieldOwnerClass,
           Optional<JavaCompatibilityExecutable> executable) {
     return FluentIterable.from(annotationWithMetadatas)
         .transform(annotationWithMetadata ->
@@ -598,6 +658,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
                     .or(() ->
                         getObviousValuesForParameterClass(annotationWithMetadata.paramRawType())),
                 origin,
+                fieldOwnerClass,
                 executable))
         .toList();
   }
@@ -636,7 +697,10 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     } else {
       return Lists.cartesianProduct(
           calculateTestParameterValueList(
-              annotationWithMetadatas, origin, Optional.of(executable)));
+              annotationWithMetadatas,
+              origin,
+              /* fieldOwnerClass= */ Optional.absent(),
+              Optional.of(executable)));
     }
   }
 
@@ -675,7 +739,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     }
     try {
       Object testInstance = constructor.newInstance(constructorParameters.toArray());
-      injectFieldValues(testInstance, testInstanceValues);
+      injectFieldValues(testInstance, testClass, testInstanceValues);
       return testInstance;
     } catch (ReflectiveOperationException e) {
       throw new RuntimeException(e);
@@ -694,6 +758,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       resultBuilder.add(
           TestParameterValueHolder.create(
               origin,
+              /* fieldOwnerClass= */ Optional.absent(),
               value.getValue(),
               value.getIndexInValueList(),
               annotationWithMetadatas.get(parameterIndex).paramName()));
@@ -705,6 +770,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
       AnnotationWithMetadata annotationWithMetadata,
       List<TestParameterValue> allParameterValues,
       Origin origin,
+      Optional<Class<?>> fieldOwnerClass,
       Optional<JavaCompatibilityExecutable> executable) {
     if (allParameterValues.isEmpty()) {
       // Not  using checkState() because class.getSimpleName() fails for some Android tests
@@ -723,6 +789,7 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
         .transform(valueIndex ->
             TestParameterValueHolder.create(
                 origin,
+                fieldOwnerClass,
                 allParameterValues.get(valueIndex),
                 valueIndex,
                 annotationWithMetadata.paramName()))
@@ -787,6 +854,26 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
     return resultBuilder.build();
   }
 
+  /**
+   * Cache key for {@link #parameterValuesCache}. Includes {@code enclosingTestClasses} because an
+   * inherited JUnit5 {@code @Nested} class can be executed inside multiple distinct outer test
+   * classes with different {@code @TestParameter} fields.
+   */
+  @AutoValue
+  abstract static class ParameterValuesCacheKey {
+    abstract Method method();
+
+    abstract Class<?> testClass();
+
+    abstract ImmutableList<Class<?>> enclosingTestClasses();
+
+    static ParameterValuesCacheKey create(
+        Method method, Class<?> testClass, ImmutableList<Class<?>> enclosingTestClasses) {
+      return new AutoValue_TestParameterMethodProcessor_ParameterValuesCacheKey(
+          method, testClass, enclosingTestClasses);
+    }
+  }
+
   /** The origin of an annotation type. */
   enum Origin {
     FIELD,
@@ -802,6 +889,13 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
 
     /** Origin of the {@link TestParameter} annotation. */
     abstract Origin origin();
+
+    /**
+     * The concrete test or enclosing class whose instance owns this field, if {@link #origin()} is
+     * {@link Origin#FIELD}. This is only relevant for JUnit5 {@code @Nested} test classes, where
+     * fields may belong to an enclosing outer class rather than the nested test class itself.
+     */
+    abstract Optional<Class<?>> fieldOwnerClass();
 
     /** The value used for the test as defined by the @TestParameter annotation. */
     abstract TestParameterValue wrappedValue();
@@ -836,11 +930,14 @@ class TestParameterMethodProcessor implements TestMethodProcessor {
 
     public static TestParameterValueHolder create(
         Origin origin,
+        Optional<Class<?>> fieldOwnerClass,
         TestParameterValue wrappedValue,
         int valueIndex,
         Optional<String> paramName) {
+      checkArgument(
+          origin == Origin.FIELD ? fieldOwnerClass.isPresent() : !fieldOwnerClass.isPresent());
       return new AutoValue_TestParameterMethodProcessor_TestParameterValueHolder(
-          origin, wrappedValue, valueIndex, paramName);
+          origin, fieldOwnerClass, wrappedValue, valueIndex, paramName);
     }
   }
 

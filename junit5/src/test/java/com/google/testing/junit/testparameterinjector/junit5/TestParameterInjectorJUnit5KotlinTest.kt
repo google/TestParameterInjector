@@ -383,6 +383,99 @@ class TestParameterInjectorJUnit5KotlinTest {
   }
 
   @RunAsTest
+  internal class NestedCases_WithOuterClassTestParameterFields : SuccessfulTestCaseBase() {
+    @TestParameter var outerFlag: Boolean = false
+
+    @Nested
+    inner class WithSameNamedPrimaryConstructorParam(
+      @TestParameter private val outerFlag: Boolean
+    ) {
+      @TestParameterInjectorTest
+      fun testSameName() {
+        storeTestParametersForThisTest(
+          this@NestedCases_WithOuterClassTestParameterFields.outerFlag,
+          this.outerFlag,
+        )
+      }
+    }
+
+    @Nested
+    inner class Middle {
+      @TestParameter("1", "2") var middleCount: Int = 0
+
+      @Nested
+      inner class Inner {
+        @TestParameter("a") var innerLabel: String = ""
+
+        @TestParameterInjectorTest
+        fun testMultiLevel() {
+          storeTestParametersForThisTest(outerFlag, middleCount, innerLabel)
+        }
+      }
+    }
+
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("testSameName[outerFlag=false,outerFlag=false]", "false:false")
+        .put("testSameName[outerFlag=false,outerFlag=true]", "false:true")
+        .put("testSameName[outerFlag=true,outerFlag=false]", "true:false")
+        .put("testSameName[outerFlag=true,outerFlag=true]", "true:true")
+        .put("testMultiLevel[outerFlag=false,middleCount=1,a]", "false:1:a")
+        .put("testMultiLevel[outerFlag=false,middleCount=2,a]", "false:2:a")
+        .put("testMultiLevel[outerFlag=true,middleCount=1,a]", "true:1:a")
+        .put("testMultiLevel[outerFlag=true,middleCount=2,a]", "true:2:a")
+        .buildOrThrow()
+    }
+  }
+
+  internal abstract class BaseOuterWithParameterizedConstructor(
+    @TestParameter val baseValue: Boolean
+  ) : SuccessfulTestCaseBase() {
+    @Nested
+    inner class Inner {
+      @TestParameterInjectorTest
+      fun test(@TestParameter flag: Boolean) {
+        storeTestParametersForThisTest(baseValue, flag)
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class NestedCases_InheritedFromBaseWithParameterizedConstructor :
+    BaseOuterWithParameterizedConstructor(true) {
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[flag=false]", "true:false")
+        .put("test[flag=true]", "true:true")
+        .buildOrThrow()
+    }
+  }
+
+  internal abstract class BaseOuterWithProtectedParameterizedConstructor
+  protected constructor(@TestParameter val baseValue: Boolean = false) : SuccessfulTestCaseBase() {
+    constructor() : this(true)
+
+    @Nested
+    inner class Inner {
+      @TestParameterInjectorTest
+      fun test(@TestParameter flag: Boolean) {
+        storeTestParametersForThisTest(baseValue, flag)
+      }
+    }
+  }
+
+  @RunAsTest
+  internal class NestedCases_InheritedFromBaseWithProtectedParameterizedConstructor :
+    BaseOuterWithProtectedParameterizedConstructor() {
+    override fun expectedTestNameToStringifiedParameters(): ImmutableMap<String, String> {
+      return ImmutableMap.builder<String, String>()
+        .put("test[flag=false]", "true:false")
+        .put("test[flag=true]", "true:true")
+        .buildOrThrow()
+    }
+  }
+
+  @RunAsTest
   internal class TestParameter_WithDefaultValues_OnMethod() : SuccessfulTestCaseBase() {
 
     @TestParameterInjectorTest
