@@ -123,6 +123,7 @@ final class ParameterValueParsing {
         .supportParsedType(Boolean.class, Object::toString)
         .supportParsedType(Integer.class, Object::toString)
         .supportParsedType(Long.class, Object::toString)
+        .supportParsedType(BigInteger.class, Object::toString)
         .supportParsedType(Double.class, Object::toString);
 
     yamlValueTransformer.ifJavaType(Boolean.class).supportParsedType(Boolean.class, self -> self);
@@ -154,6 +155,8 @@ final class ParameterValueParsing {
         .supportParsedType(Float.class, self -> self)
         .supportParsedType(Double.class, Double::floatValue)
         .supportParsedType(Integer.class, Integer::floatValue)
+        .supportParsedType(Long.class, Long::floatValue)
+        .supportParsedType(BigInteger.class, BigInteger::floatValue)
         .supportParsedType(String.class, Float::valueOf);
 
     yamlValueTransformer
@@ -161,6 +164,7 @@ final class ParameterValueParsing {
         .supportParsedType(Double.class, self -> self)
         .supportParsedType(Integer.class, Integer::doubleValue)
         .supportParsedType(Long.class, Long::doubleValue)
+        .supportParsedType(BigInteger.class, BigInteger::doubleValue)
         .supportParsedType(String.class, Double::valueOf);
 
     yamlValueTransformer
