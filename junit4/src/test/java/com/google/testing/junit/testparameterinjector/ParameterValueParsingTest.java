@@ -63,6 +63,10 @@ public class ParameterValueParsingTest {
         /* yamlString= */ "442147483648",
         /* javaClass= */ String.class,
         /* expectedResult= */ "442147483648"),
+    BIG_INTEGER_TO_STRING(
+        /* yamlString= */ "1000000000000000000000000000",
+        /* javaClass= */ String.class,
+        /* expectedResult= */ "1000000000000000000000000000"),
     BIG_INTEGER_TO_BIGINTEGER(
         /* yamlString= */ "1000000000000000000000000000",
         /* javaClass= */ BigInteger.class,
@@ -109,6 +113,10 @@ public class ParameterValueParsingTest {
         /* yamlString= */ "442147483648",
         /* javaClass= */ Double.class,
         /* expectedResult= */ 442147483648.0),
+    BIG_INTEGER_TO_DOUBLE(
+        /* yamlString= */ "1000000000000000000000000000",
+        /* javaClass= */ Double.class,
+        /* expectedResult= */ 1e27),
     NAN_TO_DOUBLE(
         /* yamlString= */ "NaN", /* javaClass= */ Double.class, /* expectedResult= */ Double.NaN),
     INFINITY_TO_DOUBLE(
@@ -127,6 +135,14 @@ public class ParameterValueParsingTest {
     DOUBLE_TO_FLOAT(
         /* yamlString= */ "1.23", /* javaClass= */ Float.class, /* expectedResult= */ 1.23F),
     INT_TO_FLOAT(/* yamlString= */ "123", /* javaClass= */ Float.class, /* expectedResult= */ 123F),
+    LONG_TO_FLOAT(
+        /* yamlString= */ "442147483648",
+        /* javaClass= */ Float.class,
+        /* expectedResult= */ 442147483648F),
+    BIG_INTEGER_TO_FLOAT(
+        /* yamlString= */ "1000000000000000000000000000",
+        /* javaClass= */ Float.class,
+        /* expectedResult= */ 1e27F),
 
     STRING_TO_ENUM(
         /* yamlString= */ "AAA",
